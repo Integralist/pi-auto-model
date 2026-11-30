@@ -44,7 +44,7 @@ function fixture(message: AssistantMessage = response()) {
     provider: "github-copilot",
     models: [
       { id: "gpt-6-luna", reasoning: true },
-      { id: "gpt-6-terra", reasoning: true },
+      { id: "gpt-6.1-terra", reasoning: true },
       { id: "gpt-6.1-sol", reasoning: true },
       { id: "gpt-6.2-sol", reasoning: true },
       { id: "gpt-6.2-astra", reasoning: true },
@@ -125,7 +125,7 @@ describe("classification and payload isolation", () => {
   });
 
   test.each([
-    ["trivial", "gpt-6-terra", "low"], ["moderate", "gpt-6.2-sol", "low"],
+    ["trivial", "gpt-6.1-terra", "low"], ["moderate", "gpt-6.2-sol", "low"],
     ["complex", "gpt-6.2-sol", "xhigh"], ["frontier", "gpt-6.2-astra", "high"],
   ])("valid metadata %s avoids classifier work", async (tier, model, effort) => {
     const f = fixture(response("trivial"));
@@ -257,7 +257,7 @@ describe("classification and payload isolation", () => {
     expect(model.api).not.toBe("pi-virtual");
     expect(context.tools ?? []).toEqual([]);
     expect(context.messages).toHaveLength(1);
-    expect(options).toMatchObject({ reasoning: "low", maxTokens: 256, maxRetries: 0, toolChoice: "none", cacheRetention: "none" });
+    expect(options).toMatchObject({ reasoning: "low", maxTokens: 512, maxRetries: 0, toolChoice: "none", cacheRetention: "none" });
     expect(options?.sessionId).toBeUndefined();
     expect(options?.signal).toBeInstanceOf(AbortSignal);
   });
@@ -332,7 +332,7 @@ describe("unusable responses and unavailable access", () => {
   );
 
   test("over-budget output is not accepted even if a provider ignores its cap", async () => {
-    const f = fixture({ ...response("complex"), usage: { ...usage, output: 257 } });
+    const f = fixture({ ...response("complex"), usage: { ...usage, output: 513 } });
     expect((await resolveTaskRoute(undefined, task(), f.registry)).source).toBe("current");
   });
 
@@ -392,9 +392,45 @@ describe("unusable responses and unavailable access", () => {
     expect(f.transport).not.toHaveBeenCalled();
   });
 
-  test("classifier failure cannot manufacture missing physical evidence", async () => {
+  test("classifier failure on a fresh Auto session falls back to moderate, stepping down to trivial", async () => {
     const f = fixture(response("unknown"));
+    const result = await resolveTaskRoute(undefined, { task: task().task }, f.registry);
+    expect(view(result)).toEqual({ ...sol2, tier: "moderate", source: "fallback" });
+    expect(result.classification?.outcome).toBe("unusable");
+
+    f.available.delete("gpt-6.2-sol");
+    const steppedDown = await resolveTaskRoute(undefined, { task: task().task }, f.registry);
+    expect(view(steppedDown)).toEqual({ provider: "github-copilot", model: "gpt-6.1-terra", effort: "low", tier: "trivial", source: "fallback" });
+    expect(steppedDown.classification?.outcome).toBe("unusable");
+  });
+
+  test("classifier failure with no known pair or fallback tier reports the classifier failure and missing target", async () => {
+    const f = fixture(response("unknown"));
+    f.available.delete("gpt-6.2-sol");
+    f.available.delete("gpt-6.1-terra");
     await expect(resolveTaskRoute(undefined, { task: task().task }, f.registry))
+      .rejects.toThrow(/Classifier github-copilot\/gpt-6-luna returned no usable tier.*No available physical pair for tier "moderate".*Select an available physical model and effort/);
+  });
+
+  test("classifier timeout with no known pair or fallback tier names the timeout deadline", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const raw = configuration({ timeoutMs: 25 });
+    raw.tiers.moderate.model = "missing";
+    raw.tiers.trivial.model = "missing";
+    f.transport.mockReturnValue(createAssistantMessageEventStream());
+    const pending = resolveTaskRoute(raw, { task: task().task }, f.registry);
+    const assertion = expect(pending)
+      .rejects.toThrow(/Classifier github-copilot\/gpt-6-luna timed out after 25ms.*No available physical pair for tier "moderate".*Select an available physical model and effort/);
+    await vi.advanceTimersByTimeAsync(25);
+    await assertion;
+  });
+
+  test("canceled classification with no known pair does not fall back to a tier", async () => {
+    const f = fixture();
+    const parent = new AbortController();
+    parent.abort();
+    await expect(resolveTaskRoute(undefined, { task: task().task }, f.registry, { signal: parent.signal }))
       .rejects.toThrow(/Select an available physical model and effort/);
   });
 });

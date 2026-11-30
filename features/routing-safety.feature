@@ -48,12 +48,21 @@ Feature: Exact and safe automatic routing
     And no physical request is dispatched
 
   @AC028
-  Scenario: Keep-current requires a known physical pair
+  Scenario: Missing fallback pairs require a known physical pair
     Given saved Auto has no active or captured physical evidence
+    And moderate and trivial are absent
     And the offline classifier returns "unknown"
     When I submit "new task" while idle
     Then routing reports an actionable error containing "Select an available physical model and effort"
     And no main request is dispatched
+    And 1 classifier requests are made
+
+  @AC028_FALLBACK
+  Scenario: Unusable classification on fresh Auto falls back to moderate
+    Given saved Auto has no active or captured physical evidence
+    And the offline classifier returns "unknown"
+    When I submit "new task" while idle
+    Then the main request uses "gpt-6-luna" at "xhigh"
     And 1 classifier requests are made
 
   @AC030

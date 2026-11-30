@@ -25,7 +25,7 @@ test("only Pi model selection enters or leaves Auto; routing does not write an e
     expect(f.session.model?.id).toBe("gpt-6.1-sol"); expect(f.faux.state.callCount).toBe(0);
     await selectAuto(f);
     f.respond(); await f.session.prompt("/skill:small");
-    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("low");
     await f.session.setModel(f.faux.getModel("gpt-6.1-sol")!);
     f.session.setThinkingLevel("xhigh");
     expect(f.session.model?.id).toBe("gpt-6.1-sol"); expect(f.session.thinkingLevel).toBe("xhigh");
@@ -114,11 +114,11 @@ test("busy mode changes return promptly and leave the active task's physical pai
     await f.session.prompt("/automodel mode effort-only");
     expect(f.session.model?.id).toBe("auto"); expect(f.session.isStreaming).toBe(true);
     finish.release(); await pending;
-    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("low");
     await wait(() => readdirSync(f.dir).includes("pi-auto-model-state.json"));
     await f.session.prompt("/automodel status");
     f.respond(); await f.session.prompt("/skill:hard");
-    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("xhigh");
+    expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("xhigh");
     expect(f.faux.state.callCount).toBe(2);
   } finally { finish.release(); await f.owner.dispose(); f.close(); }
 });
@@ -184,7 +184,7 @@ test("all five catalog mappings save without credentials or hidden Copilot dispa
     await f.session.prompt("/automodel configure");
     const saved = JSON.parse(readFileSync(join(f.dir, "pi-auto-model.json"), "utf8"));
     expect(Object.values(saved.tiers)).toEqual([pair, pair, pair, pair]);
-    expect(saved.classifier).toEqual({ ...pair, maxInputChars: 12000, maxOutputTokens: 256, timeoutMs: 15000 });
+    expect(saved.classifier).toEqual({ ...pair, maxInputChars: 12000, maxOutputTokens: 512, timeoutMs: 15000 });
     expect(saved.switchPopup).toEqual({ enabled: true, durationMs: 10000 }); expect(saved.summaryTier).toBe("trivial");
     expect(f.session.model?.provider).toBe(physicalProvider); expect(f.faux.state.callCount).toBe(0);
     expect(f.runtime.hasConfiguredAuth("github-copilot")).toBe(false);
@@ -241,7 +241,7 @@ test("tree navigation retains branch evidence; leaving Auto uses the explicit ph
     const branch = f.session.sessionManager.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "assistant")!;
     f.respond(); await f.session.prompt("/skill:hard");
     await f.session.navigateTree(branch.id, { summarize: false });
-    f.respond(); await f.session.prompt("yes"); expect(last(f).model).toBe("gpt-6-terra");
+    f.respond(); await f.session.prompt("yes"); expect(last(f).model).toBe("gpt-6.1-terra");
     await f.session.setModel(f.faux.getModel("gpt-6.1-sol")!);
     f.session.setThinkingLevel("xhigh");
     expect(f.session.model?.id).toBe("gpt-6.1-sol"); expect(f.session.thinkingLevel).toBe("xhigh");
@@ -267,7 +267,7 @@ test("busy configuration opens only after settling and cannot replace the active
 test("a no-match catalog search directs the user to Pi rather than inventing a provider/model", async () => {
   const display = createUI(), f = await createFixture({ ui: display.ui, mode: "tui" });
   try {
-    display.answers.push("trivial: github-copilot/gpt-6-terra (low)", "absent-provider/absent-model", "Cancel");
+    display.answers.push("trivial: github-copilot/gpt-6.1-terra (low)", "absent-provider/absent-model", "Cancel");
     await f.session.prompt("/automodel configure");
     expect(display.notices.at(-1)?.text).toMatch(/No matching physical model.*Configure/);
     expect(display.dialogs.flatMap((dialog) => dialog.choices ?? []).some((label) => label.includes("absent-model"))).toBe(false);
@@ -284,7 +284,7 @@ test("catalog mappings preserve the original policy mode, popup and bounds despi
     const saved = JSON.parse(readFileSync(join(f.dir, "pi-auto-model.json"), "utf8"));
     expect(saved.mode).toBe("model-and-effort");
     expect(saved.switchPopup).toEqual({ enabled: true, durationMs: 10000 });
-    expect(saved.classifier.maxOutputTokens).toBe(256);
+    expect(saved.classifier.maxOutputTokens).toBe(512);
     expect(JSON.parse(readFileSync(join(f.dir, "pi-auto-model-state.json"), "utf8")).mode).toBe("effort-only");
     expect(f.session.model?.id).toBe("gpt-6.1-sol"); expect(f.faux.state.callCount).toBe(0);
   } finally { await f.owner.dispose(); f.close(); }

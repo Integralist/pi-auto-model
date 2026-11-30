@@ -9,7 +9,18 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { WARM_MS, resolveRoute, resolveTaskRoute, type AutomaticEffort, type PhysicalPair, type PreviousTurn, type TaskInput, type Tier } from "../src/policy.ts";
+import {
+  WARM_MS,
+  describeClassificationFailure,
+  resolveRoute,
+  resolveTaskRoute,
+  type AutomaticEffort,
+  type PhysicalPair,
+  type PreviousTurn,
+  type TaskInput,
+  type Tier,
+} from "../src/policy.ts";
+import { formatPair } from "../src/settings.ts";
 
 type State = { version: 1; current: PhysicalPair; captured?: PhysicalPair; tier?: Tier };
 type Candidate = {
@@ -282,6 +293,12 @@ export default function autoModel(pi: ExtensionAPI, configuration?: unknown, opt
         throw new Error("Auto task was canceled before dispatch; submit it in the active session.");
       }
       const chosen = physical(result.model, result.thinkingLevel)!;
+      if (result.source === "fallback" && result.classification && ctx.hasUI) {
+        ctx.ui.notify(
+          `${describeClassificationFailure(result.classification)}; routed to ${result.tier} (${formatPair(chosen)}).`,
+          "warning",
+        );
+      }
       const tier = result.tier ?? saved?.tier;
       return { model: result.model, thinkingLevel: result.thinkingLevel, state: { version: 1, current: chosen, captured: startup, ...(tier ? { tier } : {}) } };
     },

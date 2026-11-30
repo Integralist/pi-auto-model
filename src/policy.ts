@@ -23,12 +23,14 @@ export type RouteInput = {
   direct?: boolean;
   /** For a prompt or skill task, the current pair's tier while the prompt cache is warm; only a bigger tier leaves it. */
   warmTier?: Tier;
+  /** Fallback tier when no tier was selected and no current or captured physical pair is known in model-and-effort mode. */
+  fallbackTier?: Tier;
 };
 export type RouteDecision = {
   model: Model<Api>;
   thinkingLevel: AutomaticEffort;
   tier?: Tier;
-  source: "tier" | "current" | "captured";
+  source: "tier" | "fallback" | "current" | "captured";
 };
 
 export type Configuration = {
@@ -54,14 +56,14 @@ const defaults: Configuration = {
   mode: "model-and-effort",
   summaryTier: "trivial",
   tiers: {
-    trivial: { provider: "github-copilot", model: "gpt-6-terra", effort: "low" },
+    trivial: { provider: "github-copilot", model: "gpt-6.1-terra", effort: "low" },
     moderate: { provider: "github-copilot", model: "gpt-6.2-sol", effort: "low" },
     complex: { provider: "github-copilot", model: "gpt-6.2-sol", effort: "xhigh" },
     frontier: { provider: "github-copilot", model: "gpt-6.2-astra", effort: "high" },
   },
   classifier: {
     provider: "github-copilot", model: "gpt-6-luna", effort: "low",
-    maxInputChars: 12000, maxOutputTokens: 256, timeoutMs: 15000,
+    maxInputChars: 12000, maxOutputTokens: 512, timeoutMs: 15000,
   },
 };
 
@@ -213,6 +215,36 @@ function available(model: Model<Api>, registry: RoutingRegistry): boolean {
   }
 }
 
+function pickTier(
+  config: Configuration,
+  startTier: Tier,
+  input: RouteInput,
+  fixed: Model<Api> | undefined,
+  registry: RoutingRegistry,
+  source: "tier" | "fallback",
+): RouteDecision | undefined {
+  for (let index = tiers.indexOf(startTier); index >= 0; index--) {
+    const tier = tiers[index]!;
+    const candidate = config.tiers[tier];
+    const model = fixed ?? registry.find(candidate.provider, candidate.model);
+    if (!model || model.api === "pi-virtual" || !available(model, registry)) continue;
+    if (!getSupportedThinkingLevels(model).includes(candidate.effort)) continue;
+    // Switching physical models while the cache is warm re-sends the whole
+    // history uncached; changing effort on the same model does not.
+    if (source === "tier" && !input.direct && input.warmTier && tiers.indexOf(tier) < tiers.indexOf(input.warmTier)) {
+      const retained = evidence(input.current, registry);
+      const held = config.tiers[input.warmTier];
+      const warmModel = fixed ?? registry.find(held.provider, held.model);
+      if (retained && retained.model === warmModel && warmModel !== model
+        && getSupportedThinkingLevels(warmModel).includes(held.effort)) {
+        return { model: warmModel, thinkingLevel: held.effort, tier: input.warmTier, source: "current" };
+      }
+    }
+    return { model, thinkingLevel: candidate.effort, tier, source };
+  }
+  return undefined;
+}
+
 export function resolveRoute(
   rawConfiguration: unknown,
   input: RouteInput,
@@ -226,31 +258,26 @@ export function resolveRoute(
   const selectedTier = input.direct ? config.summaryTier
     : metadataTier(input.skillContent) ?? normalizeTier(input.classifiedTier);
   if (selectedTier) {
-    for (let index = tiers.indexOf(selectedTier); index >= 0; index--) {
-      const tier = tiers[index]!;
-      const candidate = config.tiers[tier];
-      const model = fixed ?? registry.find(candidate.provider, candidate.model);
-      if (!model || model.api === "pi-virtual" || !available(model, registry)) continue;
-      if (!getSupportedThinkingLevels(model).includes(candidate.effort)) continue;
-      // Switching physical models while the cache is warm re-sends the whole
-      // history uncached; changing effort on the same model does not.
-      if (!input.direct && input.warmTier && tiers.indexOf(tier) < tiers.indexOf(input.warmTier)) {
-        const retained = evidence(input.current, registry);
-        const held = config.tiers[input.warmTier];
-        const warmModel = fixed ?? registry.find(held.provider, held.model);
-        if (retained && retained.model === warmModel && warmModel !== model
-          && getSupportedThinkingLevels(warmModel).includes(held.effort)) {
-          return { model: warmModel, thinkingLevel: held.effort, tier: input.warmTier, source: "current" };
-        }
-      }
-      return { model, thinkingLevel: candidate.effort, tier, source: "tier" };
-    }
+    const chosen = pickTier(config, selectedTier, input, fixed, registry, "tier");
+    if (chosen) return chosen;
   }
   for (const source of ["current", "captured"] as const) {
     const retained = evidence(input[source], registry);
     if (!retained) continue;
     if (fixed && (retained.model.provider !== fixed.provider || retained.model.id !== fixed.id)) continue;
     return { ...retained, source };
+  }
+  if (!selectedTier && !fixed && input.fallbackTier) {
+    const fallback = pickTier(config, input.fallbackTier, input, undefined, registry, "fallback");
+    if (fallback) return fallback;
+  }
+  const missingTier = selectedTier ?? (!fixed ? input.fallbackTier : undefined);
+  if (missingTier) {
+    const candidate = config.tiers[missingTier];
+    const target = `${candidate.provider}/${candidate.model} (${candidate.effort})`;
+    throw new Error(
+      `No available physical pair for tier "${missingTier}" (${target}). Select an available physical model and effort before enabling Auto; no usable active or captured physical pair is known.`,
+    );
   }
   throw new Error("Select an available physical model and effort before enabling Auto; no usable active or captured physical pair is known.");
 }
@@ -268,13 +295,34 @@ export type TaskInput = Omit<RouteInput, "skillContent" | "classifiedTier"> & {
     | { kind: "typed"; text: string; previousTurn?: PreviousTurn };
 };
 
-type ClassifierEvidence = {
+export type ClassifierEvidence = {
   pair: PhysicalPair;
   outcome: "tier" | "unusable" | "unavailable" | "error" | "canceled" | "timeout";
   tier?: Tier;
   usage?: Usage;
+  timeoutMs?: number;
 };
 export type TaskResult = RouteDecision & { classification?: ClassifierEvidence };
+
+const DEFAULT_FALLBACK_TIER: Tier = "moderate";
+
+export function describeClassificationFailure(evidence: ClassifierEvidence): string {
+  const target = `${evidence.pair.provider}/${evidence.pair.model}`;
+  switch (evidence.outcome) {
+    case "timeout":
+      return `Classifier ${target} timed out${evidence.timeoutMs ? ` after ${evidence.timeoutMs}ms` : ""}`;
+    case "unavailable":
+      return `Classifier ${target} (${evidence.pair.effort}) is unavailable`;
+    case "unusable":
+      return `Classifier ${target} returned no usable tier`;
+    case "error":
+      return `Classifier ${target} failed`;
+    case "canceled":
+      return `Classifier ${target} was canceled`;
+    case "tier":
+      return `Classifier ${target} returned ${evidence.tier}`;
+  }
+}
 
 type ClassifierRegistry = RoutingRegistry & Pick<ModelRegistry, "streamSimple">;
 type ClassifierUsageRecord = {
@@ -448,7 +496,11 @@ async function classifyTask(
     model: config.classifier.model,
     effort: config.classifier.effort,
   };
-  const outcome = (value: ClassifierEvidence["outcome"]): ClassifierEvidence => ({ pair, outcome: value });
+  const outcome = (value: ClassifierEvidence["outcome"]): ClassifierEvidence => ({
+    pair,
+    outcome: value,
+    ...(value === "timeout" ? { timeoutMs: config.classifier.timeoutMs } : {}),
+  });
   const payload = boundedPayload(task, config.classifier.maxInputChars);
   if (!payload) return outcome("unusable");
   let model: Model<Api> | undefined;
@@ -555,9 +607,21 @@ export async function resolveTaskRoute(
   }
   const classification = await classifyTask(config, input.task, registry, options);
   const canceled = options.signal?.aborted || options.lifecycleSignal?.aborted;
+  const effectiveClassification: ClassifierEvidence = canceled
+    ? { ...classification, outcome: "canceled", tier: undefined }
+    : classification;
   const classifiedTier = canceled ? undefined : classification.tier;
-  return {
-    ...resolveRoute(config, { ...physical, classifiedTier }, registry),
-    classification: canceled ? { ...classification, outcome: "canceled", tier: undefined } : classification,
-  };
+  const fallbackTier = !canceled && !classifiedTier ? (input.fallbackTier ?? DEFAULT_FALLBACK_TIER) : undefined;
+  try {
+    return {
+      ...resolveRoute(config, { ...physical, classifiedTier, fallbackTier }, registry),
+      classification: effectiveClassification,
+    };
+  } catch (error) {
+    if (!classifiedTier && !canceled && error instanceof Error) {
+      const reason = describeClassificationFailure(effectiveClassification);
+      throw new Error(`${reason}. ${error.message}`, { cause: error });
+    }
+    throw error;
+  }
 }

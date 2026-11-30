@@ -78,7 +78,7 @@ The built-in defaults use the `github-copilot` provider:
 
 | Use        | Model           | Effort  |
 | ---------- | --------------- | ------- |
-| Trivial    | `gpt-6-terra`   | `low`   |
+| Trivial    | `gpt-6.1-terra` | `low`   |
 | Moderate   | `gpt-6.2-sol`   | `low`   |
 | Complex    | `gpt-6.2-sol`   | `xhigh` |
 | Frontier   | `gpt-6.2-astra` | `high`  |

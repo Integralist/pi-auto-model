@@ -3,6 +3,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { expect, test, vi } from "vitest";
 import { WARM_MS } from "../src/policy.ts";
 import { createFixture, type Fixture } from "./support/session.ts";
+import { createUI } from "./support/ui.ts";
 
 /** Moves the wall clock past the warm window, so the last answer's prompt cache has lapsed. */
 function coldCache() {
@@ -42,7 +43,7 @@ test("an explicit loaded trivial skill dispatches Terra/low without classificati
     await select(f);
     f.respond("main answer");
     await f.session.prompt("/skill:new-skill");
-    expect(last(f).model).toBe("gpt-6-terra");
+    expect(last(f).model).toBe("gpt-6.1-terra");
     expect(last(f).thinkingLevel).toBe("low");
     expect(last(f).stopReason).toBe("stop");
     expect(f.faux.state.callCount).toBe(1);
@@ -126,7 +127,7 @@ test.each(["compaction", "pi-shake"] as const)("%s invalidates the warm cache so
       f.session.sessionManager.appendCustomEntry("pi-shake", { v: 1, modes: { tools: true, images: true, thinking: true } });
     }
     f.respond(); await f.session.prompt("/skill:small");
-    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("low");
   } finally { f.close(); }
 });
 
@@ -174,7 +175,7 @@ test("a follow-up typed task includes previous typed turn tools and failures in 
       kind: "typed",
       text: "rename the variable",
     });
-    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("low");
   } finally { f.close(); }
 });
 
@@ -194,7 +195,7 @@ test("a bigger fresh typed task steps up while the cache is warm", async () => {
   const f = await createFixture({ skills: [{ name: "small", description: "Small work", tier: "trivial" }] });
   try {
     await select(f); f.respond(); await f.session.prompt("/skill:small");
-    expect(last(f).model).toBe("gpt-6-terra");
+    expect(last(f).model).toBe("gpt-6.1-terra");
     f.faux.setResponses([fauxAssistantMessage("complex"), fauxAssistantMessage("planned")]);
     await f.session.prompt("plan the migration of the auth service");
     expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("xhigh");
@@ -267,7 +268,7 @@ test("tool continuation retains the dispatched pair without reading another skil
     f.faux.setResponses([fauxAssistantMessage([fauxToolCall("read", { path: f.skills[1]!.filePath })], { stopReason: "toolUse" }), fauxAssistantMessage("after tool")]);
     await f.session.prompt("/skill:small");
     expect(f.session.messages.some((message) => message.role === "toolResult")).toBe(true);
-    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("low");
     expect(f.faux.state.callCount).toBe(2);
   } finally { f.close(); }
 });
@@ -320,7 +321,7 @@ test("saved Auto selection and native physical state restore before the first re
     restored = await createFixture({ restore: true, sessionManager: manager });
     expect(restored.session.model?.id).toBe("auto");
     restored.respond(); await restored.session.prompt("yes");
-    expect(last(restored).model).toBe("gpt-6-terra"); expect(last(restored).thinkingLevel).toBe("low");
+    expect(last(restored).model).toBe("gpt-6.1-terra"); expect(last(restored).thinkingLevel).toBe("low");
     expect(restored.faux.state.callCount).toBe(1); expect(restored.errors).toEqual([]);
   } finally { restored?.close(); first.close(); }
 });
@@ -352,17 +353,63 @@ test("a prompt starting with an absolute file path classifies on a cold Auto ses
   } finally { f.close(); }
 });
 
-test("an unusable classified tier with no captured or active pair requires physical selection", async () => {
+test("an unusable classified tier with no captured or active pair falls back to moderate and warns", async () => {
+  const display = createUI();
   const manager = SessionManager.inMemory();
   manager.appendModelChange("pi-auto-model", "auto"); manager.appendThinkingLevelChange("xhigh");
   manager.appendMessage({ role: "user", content: "seed", timestamp: 0 });
-  const f = await createFixture({ restore: true, sessionManager: manager });
+  const f = await createFixture({ mode: "tui", ui: display.ui, restore: true, sessionManager: manager });
+  try {
+    expect(f.session.model?.id).toBe("auto");
+    f.faux.setResponses([fauxAssistantMessage("unknown"), fauxAssistantMessage("main")]);
+    await f.session.prompt("new task");
+    expect(last(f).stopReason).toBe("stop");
+    expect(last(f).model).toBe("gpt-6.2-sol");
+    expect(last(f).thinkingLevel).toBe("low");
+    expect(f.faux.state.callCount).toBe(2);
+    expect(display.notices).toContainEqual({
+      text: "Classifier github-copilot/gpt-6-luna returned no usable tier; routed to moderate (github-copilot/gpt-6.2-sol (low)).",
+      type: "warning",
+    });
+  } finally { await f.owner.dispose(); f.close(); }
+});
+
+test("an unusable classified tier with no known pair or fallback tiers reports both failures", async () => {
+  const manager = SessionManager.inMemory();
+  manager.appendModelChange("pi-auto-model", "auto"); manager.appendThinkingLevelChange("xhigh");
+  manager.appendMessage({ role: "user", content: "seed", timestamp: 0 });
+  const raw = config();
+  raw.tiers.moderate.model = "absent";
+  raw.tiers.trivial.model = "absent";
+  const f = await createFixture({ configuration: raw, restore: true, sessionManager: manager });
   try {
     expect(f.session.model?.id).toBe("auto");
     f.respond("unknown"); await f.session.prompt("new task");
     expect(last(f).stopReason).toBe("error");
+    expect(last(f).errorMessage).toMatch(/Classifier github-copilot\/gpt-6-luna returned no usable tier/);
+    expect(last(f).errorMessage).toMatch(/No available physical pair for tier "moderate"/);
     expect(last(f).errorMessage).toMatch(/Select an available physical model and effort/);
     expect(f.faux.state.callCount).toBe(1);
+  } finally { f.close(); }
+});
+
+test("an unavailable declared trivial skill with no known pair names the missing target", async () => {
+  const manager = SessionManager.inMemory();
+  manager.appendModelChange("pi-auto-model", "auto"); manager.appendThinkingLevelChange("xhigh");
+  manager.appendMessage({ role: "user", content: "seed", timestamp: 0 });
+  const raw = config();
+  raw.tiers.trivial.model = "gpt-6-missing";
+  const f = await createFixture({
+    configuration: raw, restore: true, sessionManager: manager,
+    skills: [{ name: "bcp", description: "Branch, commit, PR", tier: "trivial" }],
+  });
+  try {
+    expect(f.session.model?.id).toBe("auto");
+    await f.session.prompt("/skill:bcp");
+    expect(last(f).stopReason).toBe("error");
+    expect(last(f).errorMessage).toMatch(/No available physical pair for tier "trivial" \(github-copilot\/gpt-6-missing \(high\)\)/);
+    expect(last(f).errorMessage).toMatch(/Select an available physical model and effort/);
+    expect(f.faux.state.callCount).toBe(0);
   } finally { f.close(); }
 });
 
@@ -403,8 +450,8 @@ test("direct summary dispatch does not write main native route state", async () 
     }]);
     const auto = f.runtime.getModel("pi-auto-model", "auto")!;
     const summary = await new ModelRegistry(f.runtime).streamSimple(auto, { messages: [{ role: "user", content: "summary", timestamp: Date.now() }] }).result();
-    expect(summary.model).toBe("gpt-6-terra");
-    expect(requests).toEqual([{ model: "gpt-6-terra", effort: "low" }]);
+    expect(summary.model).toBe("gpt-6.1-terra");
+    expect(requests).toEqual([{ model: "gpt-6.1-terra", effort: "low" }]);
     expect(f.session.sessionManager.getBranch()).toEqual(before); expect(f.session.messages).toEqual(messages);
     f.respond(); await f.session.prompt("yes");
     expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("xhigh");

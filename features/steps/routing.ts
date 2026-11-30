@@ -239,6 +239,11 @@ Given("trivial is absent while every larger tier maps to Luna at high", function
 });
 Given("a physical tier target is the virtual Auto model", function (this: World) { data(this).configuration.tiers.frontier = { provider: "pi-auto-model", model: "auto", effort: "xhigh" }; });
 Given("saved Auto has no active or captured physical evidence", function (this: World) { data(this).noEvidence = true; });
+Given("moderate and trivial are absent", function (this: World) {
+  const s = data(this);
+  s.configuration.tiers.moderate.model = "absent";
+  s.configuration.tiers.trivial.model = "absent";
+});
 Given("a later input handler {string}", function (this: World, change: string) { data(this).intercept = change; });
 Given("the routing configuration has {string}", function (this: World, problem: string) {
   const s = data(this);

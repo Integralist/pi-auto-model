@@ -138,7 +138,7 @@ test("temp preset overrides persisted provider for the current session and temp 
     await selectAuto(f);
     expect(f.display.statuses.get("pi-auto-model")).toContain("temp gpt");
     f.respond("gpt reply"); await f.session.prompt("/skill:trivial");
-    expect(last(f).provider).toBe("github-copilot"); expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).provider).toBe("github-copilot"); expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("low");
     expect(f.gemini.state.callCount).toBe(0);
 
     await f.session.prompt("/automodel temp clear");

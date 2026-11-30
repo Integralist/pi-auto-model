@@ -32,7 +32,7 @@ test("successful native state is portable JSON containing physical current and c
     const decoded = JSON.parse(JSON.stringify(entry.data)) as { state: unknown };
     expect(decoded.state).toEqual({
       version: 1,
-      current: { provider: "github-copilot", model: "gpt-6-terra", effort: "low" },
+      current: { provider: "github-copilot", model: "gpt-6.1-terra", effort: "low" },
       captured: { provider: "github-copilot", model: "gpt-6.1-sol", effort: "xhigh" },
       tier: "trivial",
     });
@@ -54,10 +54,10 @@ test.each([
   const f = await createFixture({ restore: true, sessionManager: manager });
   try {
     expect(f.session.model?.id).toBe("auto");
-    f.respond("unknown"); await f.session.prompt("new task");
+    await f.session.prompt("yes");
     const response = f.session.messages.filter((message) => message.role === "assistant").at(-1)!;
     expect(response.stopReason).toBe("error");
     expect(response.errorMessage).toMatch(/Select an available physical model and effort/);
-    expect(f.faux.state.callCount).toBe(1);
+    expect(f.faux.state.callCount).toBe(0);
   } finally { f.close(); }
 });

@@ -18,16 +18,16 @@ model and effort used for a provider request.
 
 The four tiers are ordered from smallest to hardest:
 
-| Task tier  | Default physical model         | Default effort |
-| ---------- | ------------------------------ | -------------- |
-| `trivial`  | `github-copilot/gpt-6-luna`    | `high`         |
-| `moderate` | `github-copilot/gpt-6.2-sol`   | `low`          |
-| `complex`  | `github-copilot/gpt-6.2-sol`   | `xhigh`        |
-| `frontier` | `github-copilot/gpt-6.2-astra` | `high`         |
+| Task tier  | Default physical model          | Default effort |
+| ---------- | ------------------------------- | -------------- |
+| `trivial`  | `github-copilot/gpt-6.1-terra`  | `low`          |
+| `moderate` | `github-copilot/gpt-6.2-sol`    | `low`          |
+| `complex`  | `github-copilot/gpt-6.2-sol`    | `xhigh`        |
+| `frontier` | `github-copilot/gpt-6.2-astra`  | `high`         |
 
 Users can configure all four tier mappings and the classifier pair. The default
 classifier uses `github-copilot/gpt-6-luna` at `low`, with a 12,000-character
-input bound, a 256-token output bound, and a 15,000 ms deadline. The policy also
+input bound, a 512-token output bound, and a 15,000 ms deadline. The policy also
 names a summary tier, which selects one of the tier mappings; the default is
 `trivial`. Configured physical pairs must name a physical model and an exact
 supported effort. Automatic routing does not use `max`.
@@ -51,7 +51,12 @@ whose tier is the same or smaller keeps the current pair; only a bigger tier
 switches. Direct summaries are not held.
 
 Classification is bounded and best-effort. If it returns no usable tier or
-fails, keep the current physical pair. Classification does not use tools, route
+fails, keep the current or captured physical pair when one is known. In
+`model-and-effort` mode, if no current or captured physical pair is known (for
+example on the first turn of a session that starts on Auto) and classification
+was not canceled, fall back to the configured `moderate` tier, stepping down to
+`trivial` if `moderate` is unavailable, and notify interactive sessions with a
+warning naming the classifier failure. Classification does not use tools, route
 through Auto, add a conversation entry, or change the main task state.
 
 ### Choose the physical pair
@@ -62,8 +67,10 @@ Never step up. Availability checks do not probe live provider entitlement. A
 provider failure uses Pi's normal retry behavior on the same physical pair.
 
 If no smaller configured pair is available, keep the known current physical
-pair. If no physical pair is known, require the user to select one. Never treat
-the selected virtual model as evidence of a physical dispatch.
+pair. If no physical pair is known and no fallback tier pair is available,
+require the user to select an available physical pair and include the
+classifier failure or unavailable tier target in the error. Never treat the
+selected virtual model as evidence of a physical dispatch.
 
 Effort-only mode keeps its fixed physical model and selects a supported effort
 for the task tier. A direct summary request uses the configured summary tier
@@ -182,6 +189,14 @@ Feature: Native Auto routing
     And classification fails or returns no usable tier
     When I submit a new eligible task
     Then the request remains on Sol at xhigh
+
+  Scenario: Failed classification on a fresh Auto session falls back to moderate
+    Given Auto uses model-and-effort mode
+    And no physical pair is current or captured
+    And classification fails or returns no usable tier
+    When I submit a new eligible task
+    Then the moderate physical pair is used
+    And interactive sessions receive a warning naming the classifier failure
 
   Scenario: An unavailable tier steps down to a smaller pair
     Given a task resolves to complex

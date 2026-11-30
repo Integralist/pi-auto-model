@@ -137,14 +137,20 @@ later, the task may move either up or down.
    current pair, then a usable captured pair. In effort-only mode, retained
    evidence must match the fixed model. This retention validates identity and
    effort, not fresh authentication or live entitlement.
-5. If no pair is usable, stop with physical-selection guidance. Routes that
+5. In model-and-effort mode, when classification fails or returns no usable
+   tier (other than cancellation) and neither a current nor captured pair is
+   known, fall back to the configured `moderate` tier, stepping down to
+   `trivial` if `moderate` is unavailable, and warn interactive sessions.
+6. If no pair or fallback tier is usable, stop with physical-selection guidance
+   that includes the classifier failure or unavailable tier target. Routes that
    evaluate policy also stop on invalid configuration rather than inventing
    a pair. Sticky retries and continuations bypass policy evaluation.
 
 Classifier errors, timeout, unavailable access, or invalid output yield no
-tier. There is **no keyword guess or default task tier**. The classifier's
-configured bounds default to 12,000 input characters, 256 output tokens, and
-15 seconds, with no tools or retries.
+tier. There is **no keyword guess**; only fresh `model-and-effort` turns with
+no known physical pair fall back to `moderate` (stepping down to `trivial`).
+The classifier's configured bounds default to 12,000 input characters, 512
+output tokens, and 15 seconds, with no tools or retries.
 
 Cancellation, model selection, session replacement, or branch navigation
 invalidates pending task intent. A late classifier result cannot dispatch into

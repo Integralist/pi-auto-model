@@ -44,7 +44,7 @@ test("native physical classification is isolated from selected Auto and session 
     expect(observed).toHaveLength(1);
     expect(observed[0]!.model).toBe("gpt-6-luna");
     expect(observed[0]!.api).not.toBe("pi-virtual");
-    expect(observed[0]!.options).toMatchObject({ reasoning: "low", maxTokens: 256, maxRetries: 0, toolChoice: "none", cacheRetention: "none" });
+    expect(observed[0]!.options).toMatchObject({ reasoning: "low", maxTokens: 512, maxRetries: 0, toolChoice: "none", cacheRetention: "none" });
     expect(payload(observed[0]!.messages)).toEqual({ kind: "skill", name: "new-skill", description: "Draft a short PR" });
     expect(observed[0]!.messages.flatMap((message) => message.role === "system" ? message.toolsAdded ?? [] : [])).toEqual([]);
     expect(JSON.stringify(observed[0]!.messages)).not.toContain("PRIVATE_MAIN_CONVERSATION");
@@ -74,8 +74,8 @@ test.each([
   ["plan a new feature", "complex", "gpt-6.2-sol", "xhigh"],
   ["implement the approved task list", "moderate", "gpt-6.2-sol", "low"],
   ["debug authentication", "moderate", "gpt-6.2-sol", "low"],
-  ["draft a short PR description", "trivial", "gpt-6-terra", "low"],
-  ["summarize the completed work", "trivial", "gpt-6-terra", "low"],
+  ["draft a short PR description", "trivial", "gpt-6.1-terra", "low"],
+  ["summarize the completed work", "trivial", "gpt-6.1-terra", "low"],
 ])("native classifier observes only the typed task: %s", async (text, tier, model, effort) => {
   const fixture = await createFixture();
   try {

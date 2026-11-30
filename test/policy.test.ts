@@ -9,7 +9,7 @@ import {
 } from "../src/policy.ts";
 
 const terraLow: PhysicalPair = {
-  provider: "github-copilot", model: "gpt-6-terra", effort: "low",
+  provider: "github-copilot", model: "gpt-6.1-terra", effort: "low",
 };
 const luna: PhysicalPair = {
   provider: "github-copilot", model: "gpt-6-luna", effort: "high",
@@ -50,7 +50,7 @@ function configuration() {
 function fixture() {
   const provider = fauxProvider({
     provider: "github-copilot",
-    models: ["gpt-6-terra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "tiny", "small", "large", "huge"]
+    models: ["gpt-6.1-terra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "tiny", "small", "large", "huge"]
       .map((id) => ({ id, reasoning: true })),
   });
   const catalog = new Map<string, Model<Api>>();
@@ -111,7 +111,7 @@ describe("first-release defaults", () => {
     expect(config.summaryTier).toBe("trivial");
     expect(config.tiers).toEqual({ trivial: terraLow, moderate: solLow, complex: sol2, frontier: astra });
     expect(config.classifier).toEqual({
-      ...luna, effort: "low", maxInputChars: 12000, maxOutputTokens: 256, timeoutMs: 15000,
+      ...luna, effort: "low", maxInputChars: 12000, maxOutputTokens: 512, timeoutMs: 15000,
     });
   });
 });
@@ -204,7 +204,7 @@ describe("ordered exact availability", () => {
 
   test("non-reasoning targets do not silently accept reasoning effort", () => {
     const f = fixture();
-    f.catalog.get("github-copilot/gpt-6-terra")!.reasoning = false;
+    f.catalog.get("github-copilot/gpt-6.1-terra")!.reasoning = false;
     expect(view(resolveRoute(undefined, { classifiedTier: "trivial", current: sol }, f.registry)))
       .toEqual({ ...sol, tier: undefined, source: "current" });
   });
@@ -299,6 +299,30 @@ describe("physical evidence and effort-only", () => {
         .toThrow(/Select an available physical model and effort/);
     },
   );
+
+  test("fallbackTier routes to moderate and steps down to trivial only when no physical pair is known", () => {
+    expect(route({ fallbackTier: "moderate" }))
+      .toEqual({ ...solLow, tier: "moderate", source: "fallback" });
+
+    const f = fixture();
+    f.catalog.delete("github-copilot/gpt-6.2-sol");
+    expect(view(resolveRoute(undefined, { fallbackTier: "moderate" }, f.registry)))
+      .toEqual({ ...terraLow, tier: "trivial", source: "fallback" });
+
+    expect(route({ fallbackTier: "moderate", current: sol }))
+      .toEqual({ ...sol, tier: undefined, source: "current" });
+  });
+
+  test("unavailable declared or fallback tier with no known pair names the missing target", () => {
+    const f = fixture();
+    f.catalog.delete("github-copilot/gpt-6.1-terra");
+    expect(() => resolveRoute(undefined, { skillContent: skill("trivial") }, f.registry))
+      .toThrow(/No available physical pair for tier "trivial" \(github-copilot\/gpt-6\.1-terra \(low\)\).*Select an available physical model and effort/);
+
+    f.catalog.delete("github-copilot/gpt-6.2-sol");
+    expect(() => resolveRoute(undefined, { fallbackTier: "moderate" }, f.registry))
+      .toThrow(/No available physical pair for tier "moderate" \(github-copilot\/gpt-6\.2-sol \(low\)\).*Select an available physical model and effort/);
+  });
 
   test("effort-only uses the captured model instead of the mapped model", () => {
     const raw = configuration();
