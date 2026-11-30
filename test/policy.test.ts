@@ -8,6 +8,9 @@ import {
   type RoutingRegistry,
 } from "../src/policy.ts";
 
+const terraLow: PhysicalPair = {
+  provider: "github-copilot", model: "gpt-6-terra", effort: "low",
+};
 const luna: PhysicalPair = {
   provider: "github-copilot", model: "gpt-6-luna", effort: "high",
 };
@@ -47,7 +50,7 @@ function configuration() {
 function fixture() {
   const provider = fauxProvider({
     provider: "github-copilot",
-    models: ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "tiny", "small", "large", "huge"]
+    models: ["gpt-6-terra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "tiny", "small", "large", "huge"]
       .map((id) => ({ id, reasoning: true })),
   });
   const catalog = new Map<string, Model<Api>>();
@@ -106,7 +109,7 @@ describe("first-release defaults", () => {
   test("use the trivial summary tier and bounded Luna/low classifier", () => {
     const config = validateConfiguration(undefined, fixture().registry);
     expect(config.summaryTier).toBe("trivial");
-    expect(config.tiers).toEqual({ trivial: luna, moderate: solLow, complex: sol2, frontier: astra });
+    expect(config.tiers).toEqual({ trivial: terraLow, moderate: solLow, complex: sol2, frontier: astra });
     expect(config.classifier).toEqual({
       ...luna, effort: "low", maxInputChars: 12000, maxOutputTokens: 256, timeoutMs: 15000,
     });
@@ -115,7 +118,7 @@ describe("first-release defaults", () => {
 
 describe("portable tiers", () => {
   test.each<[string, PhysicalPair]>([
-    ["trivial", luna], ["moderate", solLow], ["complex", sol2], ["frontier", astra],
+    ["trivial", terraLow], ["moderate", solLow], ["complex", sol2], ["frontier", astra],
   ])("declared %s selects its exact default pair", (tier, pair) => {
     expect(route({ skillContent: skill(tier), classifiedTier: "frontier" }))
       .toEqual({ ...pair, tier, source: "tier" });
@@ -199,9 +202,9 @@ describe("ordered exact availability", () => {
       .toEqual({ ...solLow, tier: "moderate", source: "tier" });
   });
 
-  test("non-reasoning targets do not silently accept high effort", () => {
+  test("non-reasoning targets do not silently accept reasoning effort", () => {
     const f = fixture();
-    f.catalog.get("github-copilot/gpt-6-luna")!.reasoning = false;
+    f.catalog.get("github-copilot/gpt-6-terra")!.reasoning = false;
     expect(view(resolveRoute(undefined, { classifiedTier: "trivial", current: sol }, f.registry)))
       .toEqual({ ...sol, tier: undefined, source: "current" });
   });
@@ -253,7 +256,7 @@ describe("warm prompt cache", () => {
 
   test("a direct summary ignores the warm tier", () => {
     expect(route({ direct: true, current: sol, warmTier: "complex" }))
-      .toEqual({ ...luna, tier: "trivial", source: "tier" });
+      .toEqual({ ...terraLow, tier: "trivial", source: "tier" });
   });
 });
 
@@ -331,7 +334,7 @@ describe("physical evidence and effort-only", () => {
   test("direct summary tier ignores task metadata without changing its input", () => {
     const input = { direct: true, skillContent: skill("frontier"), classifiedTier: "complex", current: sol, captured: sol };
     const before = structuredClone(input);
-    expect(route(input)).toEqual({ ...luna, tier: "trivial", source: "tier" });
+    expect(route(input)).toEqual({ ...terraLow, tier: "trivial", source: "tier" });
     expect(input).toEqual(before);
   });
 

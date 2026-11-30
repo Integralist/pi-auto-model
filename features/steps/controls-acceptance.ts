@@ -26,6 +26,7 @@ const preferencesPath = (s: State) => join(s.f.dir, "pi-auto-model-state.json");
 const last = (f: Fixture) => { const message = f.session.messages.filter((m) => m.role === "assistant").at(-1); assert.ok(message); return message; };
 function policy() {
   const raw = validateConfiguration(undefined, { find: () => undefined, getAvailable: () => [], hasConfiguredAuth: () => false });
+  raw.tiers.trivial = { provider: "github-copilot", model: "gpt-6-luna", effort: "high" };
   raw.mode = "effort-only"; raw.summaryTier = "moderate"; raw.switchPopup = { enabled: false, durationMs: 37 };
   raw.classifier.maxInputChars = 9876; raw.classifier.maxOutputTokens = 48; raw.classifier.timeoutMs = 2000;
   return raw;
@@ -119,8 +120,8 @@ When("I search the mapping catalog for {string}", async function (this: World, q
 Then("the complete choice list contains only the registered physical models", function (this: World) {
   const s = state(this);
   assert.deepEqual(s.offered, ["acceptance-alt/portable-writer — Portable Writer",
-    "github-copilot/gpt-6-luna — gpt-6-luna", "github-copilot/gpt-6.1-sol — gpt-6.1-sol",
-    "github-copilot/gpt-6.2-astra — gpt-6.2-astra", "github-copilot/gpt-6.2-sol — gpt-6.2-sol"]);
+    "github-copilot/gpt-6-luna — gpt-6-luna", "github-copilot/gpt-6-terra — gpt-6-terra",
+    "github-copilot/gpt-6.1-sol — gpt-6.1-sol", "github-copilot/gpt-6.2-astra — gpt-6.2-astra", "github-copilot/gpt-6.2-sol — gpt-6.2-sol"]);
   assert.deepEqual(scope(s.f), s.selectionScope); assert.equal(s.f.faux.state.callCount, 0); assert.equal(s.extra?.state.callCount, 0);
 });
 Then("the offered choices are exactly {string}", function (this: World, choice: string) {

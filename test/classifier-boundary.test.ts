@@ -74,8 +74,8 @@ test.each([
   ["plan a new feature", "complex", "gpt-6.2-sol", "xhigh"],
   ["implement the approved task list", "moderate", "gpt-6.2-sol", "low"],
   ["debug authentication", "moderate", "gpt-6.2-sol", "low"],
-  ["draft a short PR description", "trivial", "gpt-6-luna", "high"],
-  ["summarize the completed work", "trivial", "gpt-6-luna", "high"],
+  ["draft a short PR description", "trivial", "gpt-6-terra", "low"],
+  ["summarize the completed work", "trivial", "gpt-6-terra", "low"],
 ])("native classifier observes only the typed task: %s", async (text, tier, model, effort) => {
   const fixture = await createFixture();
   try {

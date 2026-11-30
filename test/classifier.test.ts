@@ -44,6 +44,7 @@ function fixture(message: AssistantMessage = response()) {
     provider: "github-copilot",
     models: [
       { id: "gpt-6-luna", reasoning: true },
+      { id: "gpt-6-terra", reasoning: true },
       { id: "gpt-6.1-sol", reasoning: true },
       { id: "gpt-6.2-sol", reasoning: true },
       { id: "gpt-6.2-astra", reasoning: true },
@@ -124,7 +125,7 @@ describe("classification and payload isolation", () => {
   });
 
   test.each([
-    ["trivial", "gpt-6-luna", "high"], ["moderate", "gpt-6.2-sol", "low"],
+    ["trivial", "gpt-6-terra", "low"], ["moderate", "gpt-6.2-sol", "low"],
     ["complex", "gpt-6.2-sol", "xhigh"], ["frontier", "gpt-6.2-astra", "high"],
   ])("valid metadata %s avoids classifier work", async (tier, model, effort) => {
     const f = fixture(response("trivial"));

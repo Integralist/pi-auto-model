@@ -79,7 +79,7 @@ test("an extension-origin idle message keeps the physical route", async () => {
   try {
     await select(f); f.respond(); await f.session.prompt("/skill:small");
     f.respond(); await f.session.prompt("debug authentication", { source: "extension" });
-    expect(last(f).model).toBe("gpt-6-luna"); expect(last(f).thinkingLevel).toBe("high");
+    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
     expect(f.faux.state.callCount).toBe(2); expect(usage(f)).toEqual([]);
   } finally { f.close(); }
 });
@@ -116,7 +116,7 @@ test("a direct call between accepted input and main dispatch does not consume in
     await select(f);
     f.faux.setResponses([fauxAssistantMessage("summary"), fauxAssistantMessage("main")]);
     await f.session.prompt("/skill:small");
-    expect(calls).toEqual(["gpt-6-luna"]); expect(last(f).model).toBe("gpt-6-luna");
+    expect(calls).toEqual(["gpt-6-terra"]); expect(last(f).model).toBe("gpt-6-terra");
     expect(f.faux.state.callCount).toBe(2); expect(usage(f)).toEqual([]);
   } finally { f.close(); }
 });
@@ -161,7 +161,7 @@ test.each(["reload", "new", "shutdown"])("%s invalidates pending intent and rest
       await f.session.reload();
       expect(f.session.model?.id).toBe("auto");
       f.respond(); await f.session.prompt("yes");
-      expect(last(f).model).toBe("gpt-6-luna");
+      expect(last(f).model).toBe("gpt-6-terra");
     } else if (kind === "new") {
       await f.owner.newSession();
       expect(f.session.model?.provider).toBe("github-copilot");
@@ -185,11 +185,11 @@ test("tree navigation and fork retain only the selected branch's physical eviden
     expect(last(f).model).toBe("gpt-6.2-astra");
     await f.session.navigateTree(smallAnswer.id, { summarize: false });
     f.respond(); await f.session.prompt("yes");
-    expect(last(f).model).toBe("gpt-6-luna"); expect(last(f).thinkingLevel).toBe("high");
+    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
     await f.owner.fork(smallAnswer.id, { position: "at" });
     expect(f.session.model?.id).toBe("auto");
     f.respond(); await f.session.prompt("yes");
-    expect(last(f).model).toBe("gpt-6-luna"); expect(f.errors).toEqual([]);
+    expect(last(f).model).toBe("gpt-6-terra"); expect(f.errors).toEqual([]);
   } finally { f.close(); }
 });
 

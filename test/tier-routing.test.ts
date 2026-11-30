@@ -35,15 +35,15 @@ function states(f: Fixture) {
   return f.session.sessionManager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === VIRTUAL_MODEL_STATE_ENTRY);
 }
 
-test("an explicit loaded trivial skill dispatches Luna/high without classification", async () => {
+test("an explicit loaded trivial skill dispatches Terra/low without classification", async () => {
   const f = await createFixture({ skills: [{ name: "new-skill", description: "Small work", tier: "trivial" }] });
   try {
     expect(f.session.model?.id).toBe("gpt-6.1-sol");
     await select(f);
     f.respond("main answer");
     await f.session.prompt("/skill:new-skill");
-    expect(last(f).model).toBe("gpt-6-luna");
-    expect(last(f).thinkingLevel).toBe("high");
+    expect(last(f).model).toBe("gpt-6-terra");
+    expect(last(f).thinkingLevel).toBe("low");
     expect(last(f).stopReason).toBe("stop");
     expect(f.faux.state.callCount).toBe(1);
     expect(f.session.model?.id).toBe("auto");
@@ -126,7 +126,7 @@ test.each(["compaction", "pi-shake"] as const)("%s invalidates the warm cache so
       f.session.sessionManager.appendCustomEntry("pi-shake", { v: 1, modes: { tools: true, images: true, thinking: true } });
     }
     f.respond(); await f.session.prompt("/skill:small");
-    expect(last(f).model).toBe("gpt-6-luna"); expect(last(f).thinkingLevel).toBe("high");
+    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
   } finally { f.close(); }
 });
 
@@ -174,7 +174,7 @@ test("a follow-up typed task includes previous typed turn tools and failures in 
       kind: "typed",
       text: "rename the variable",
     });
-    expect(last(f).model).toBe("gpt-6-luna"); expect(last(f).thinkingLevel).toBe("high");
+    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
   } finally { f.close(); }
 });
 
@@ -194,7 +194,7 @@ test("a bigger fresh typed task steps up while the cache is warm", async () => {
   const f = await createFixture({ skills: [{ name: "small", description: "Small work", tier: "trivial" }] });
   try {
     await select(f); f.respond(); await f.session.prompt("/skill:small");
-    expect(last(f).model).toBe("gpt-6-luna");
+    expect(last(f).model).toBe("gpt-6-terra");
     f.faux.setResponses([fauxAssistantMessage("complex"), fauxAssistantMessage("planned")]);
     await f.session.prompt("plan the migration of the auth service");
     expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("xhigh");
@@ -267,7 +267,7 @@ test("tool continuation retains the dispatched pair without reading another skil
     f.faux.setResponses([fauxAssistantMessage([fauxToolCall("read", { path: f.skills[1]!.filePath })], { stopReason: "toolUse" }), fauxAssistantMessage("after tool")]);
     await f.session.prompt("/skill:small");
     expect(f.session.messages.some((message) => message.role === "toolResult")).toBe(true);
-    expect(last(f).model).toBe("gpt-6-luna"); expect(last(f).thinkingLevel).toBe("high");
+    expect(last(f).model).toBe("gpt-6-terra"); expect(last(f).thinkingLevel).toBe("low");
     expect(f.faux.state.callCount).toBe(2);
   } finally { f.close(); }
 });
@@ -320,7 +320,7 @@ test("saved Auto selection and native physical state restore before the first re
     restored = await createFixture({ restore: true, sessionManager: manager });
     expect(restored.session.model?.id).toBe("auto");
     restored.respond(); await restored.session.prompt("yes");
-    expect(last(restored).model).toBe("gpt-6-luna"); expect(last(restored).thinkingLevel).toBe("high");
+    expect(last(restored).model).toBe("gpt-6-terra"); expect(last(restored).thinkingLevel).toBe("low");
     expect(restored.faux.state.callCount).toBe(1); expect(restored.errors).toEqual([]);
   } finally { restored?.close(); first.close(); }
 });
@@ -403,8 +403,8 @@ test("direct summary dispatch does not write main native route state", async () 
     }]);
     const auto = f.runtime.getModel("pi-auto-model", "auto")!;
     const summary = await new ModelRegistry(f.runtime).streamSimple(auto, { messages: [{ role: "user", content: "summary", timestamp: Date.now() }] }).result();
-    expect(summary.model).toBe("gpt-6-luna");
-    expect(requests).toEqual([{ model: "gpt-6-luna", effort: "high" }]);
+    expect(summary.model).toBe("gpt-6-terra");
+    expect(requests).toEqual([{ model: "gpt-6-terra", effort: "low" }]);
     expect(f.session.sessionManager.getBranch()).toEqual(before); expect(f.session.messages).toEqual(messages);
     f.respond(); await f.session.prompt("yes");
     expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("xhigh");

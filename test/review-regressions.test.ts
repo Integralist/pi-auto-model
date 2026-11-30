@@ -30,7 +30,7 @@ test("credential-filtered tier candidates step down without dispatching excluded
     await select(f);
     f.runtime.registerNativeProvider({
       ...f.faux.provider,
-      filterModels: (models) => models.filter((model) => model.id === "gpt-6-luna"),
+      filterModels: (models) => models.filter((model) => model.id === "gpt-6-terra"),
     });
     await f.runtime.refresh({ allowNetwork: false });
     const registry = new ModelRegistry(f.runtime);
@@ -41,8 +41,8 @@ test("credential-filtered tier candidates step down without dispatching excluded
       dispatched.push(model.id); return fauxAssistantMessage("main");
     }]);
     await f.session.prompt("/skill:hard");
-    expect(dispatched).toEqual(["gpt-6-luna"]);
-    expect(last(f).thinkingLevel).toBe("high");
+    expect(dispatched).toEqual(["gpt-6-terra"]);
+    expect(last(f).thinkingLevel).toBe("low");
     expect(f.errors).toEqual([]);
   } finally { f.close(); }
 });
@@ -77,8 +77,8 @@ test.each(["skill", "typed"])("host image omission preserves the accepted %s tas
       ? [fauxAssistantMessage("main")]
       : [fauxAssistantMessage("moderate"), fauxAssistantMessage("main")]);
     await f.session.prompt(kind === "skill" ? "/skill:small" : "draft a short PR", { images });
-    expect(last(f).model).toBe(kind === "skill" ? "gpt-6-luna" : "gpt-6.2-sol");
-    expect(last(f).thinkingLevel).toBe(kind === "skill" ? "high" : "low");
+    expect(last(f).model).toBe(kind === "skill" ? "gpt-6-terra" : "gpt-6.2-sol");
+    expect(last(f).thinkingLevel).toBe(kind === "skill" ? "low" : "low");
     expect(f.faux.state.callCount).toBe(kind === "skill" ? 1 : 2);
     const user = f.session.messages.findLast((message) => message.role === "user");
     expect(JSON.stringify(user)).toMatch(/image|Image/);
@@ -151,8 +151,8 @@ test.each(["small", "hard"])("initial steering does not displace the %s starting
     const pending = f.session.prompt("/skill:" + name);
     await started.wait; await f.session.prompt("routine queued note", { streamingBehavior: "steer" });
     finish.release(); await pending;
-    expect(last(f).model).toBe(name === "small" ? "gpt-6-luna" : "gpt-6.2-sol");
-    expect(last(f).thinkingLevel).toBe(name === "small" ? "high" : "xhigh");
+    expect(last(f).model).toBe(name === "small" ? "gpt-6-terra" : "gpt-6.2-sol");
+    expect(last(f).thinkingLevel).toBe(name === "small" ? "low" : "xhigh");
     expect(f.faux.state.callCount).toBe(2);
     expect(f.session.messages.filter((message) => message.role === "user")).toHaveLength(3);
   } finally { vi.useRealTimers(); finish.release(); f.close(); }

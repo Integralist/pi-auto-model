@@ -226,7 +226,7 @@ test("temporary mappings survive reload, but a genuinely new session starts with
     await f.owner.newSession();
     expect(await status(f)).toContain("mappings: saved/default");
     await selectAuto(f); f.respond(); await f.session.prompt("/skill:trivial");
-    expect(last(f).provider).toBe("github-copilot"); expect(last(f).thinkingLevel).toBe("high");
+    expect(last(f).provider).toBe("github-copilot"); expect(last(f).thinkingLevel).toBe("low");
   } finally { await f.owner.dispose(); f.close(); }
 });
 
@@ -381,7 +381,7 @@ test.each(["main", "classifier"])("busy temporary activation leaves the active %
     await f.session.prompt("/automodel temp bedrock");
     expect(await status(f)).toContain("mappings: saved/default"); expect(f.session.isStreaming).toBe(true);
     finish.release(); await pending;
-    expect(last(f).provider).toBe("github-copilot"); expect(last(f).thinkingLevel).toBe("high");
+    expect(last(f).provider).toBe("github-copilot"); expect(last(f).thinkingLevel).toBe("low");
     await expect.poll(async () => status(f)).toContain("mappings: session preset bedrock");
     f.bedrock.setResponses([fauxAssistantMessage("next")]); await f.session.prompt("/skill:trivial");
     expect(last(f).provider).toBe(provider); expect(last(f).thinkingLevel).toBe("high"); expect(f.errors).toEqual([]);

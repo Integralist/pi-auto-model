@@ -46,6 +46,7 @@ export async function createFixture(options: Options = {}) {
     models: [
       { id: "gpt-6.1-sol", reasoning: true },
       { id: "gpt-6-luna", reasoning: true },
+      { id: "gpt-6-terra", reasoning: true },
       { id: "gpt-6.2-sol", reasoning: true },
       { id: "gpt-6.2-astra", reasoning: true },
     ],
