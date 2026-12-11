@@ -5,20 +5,20 @@ import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-work
 import { validateConfiguration, type Configuration, type PhysicalPair, type RoutingRegistry } from "./policy.ts";
 
 export type Preferences = { version: 2; mode: Configuration["mode"] };
-export type ProviderPreset = "gpt" | "bedrock" | "gemini";
-export const providerPresets: readonly ProviderPreset[] = ["gpt", "bedrock", "gemini"];
+export const providerPresets = ["copilot-gpt", "copilot-claude", "bedrock-claude", "gemini"] as const satisfies readonly string[];
+export type ProviderPreset = typeof providerPresets[number];
 export type ProviderPreference = { version: 1; provider: ProviderPreset | null };
 
 export function validateProviderPreference(raw: unknown): ProviderPreference {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid Auto provider: expected an object.");
   const value = raw as Record<string, unknown>;
   const keys = Object.keys(value).sort().join(",");
-  const validProvider = value.provider === null
-    || (typeof value.provider === "string" && providerPresets.includes(value.provider as ProviderPreset));
+  const provider = value.provider === "gpt" ? "copilot-gpt" : value.provider === "bedrock" ? "bedrock-claude" : value.provider;
+  const validProvider = provider === null || providerPresets.includes(provider as ProviderPreset);
   if (value.version !== 1 || keys !== "provider,version" || !validProvider) {
-    throw new Error("Invalid Auto provider: expected version 1 and provider gpt, bedrock, gemini, or null.");
+    throw new Error(`Invalid Auto provider: expected version 1 and provider ${providerPresets.join(", ")}, or null.`);
   }
-  return { version: 1, provider: value.provider as ProviderPreset | null };
+  return { version: 1, provider: provider as ProviderPreset | null };
 }
 
 export function validatePreferences(raw: unknown): Preferences {

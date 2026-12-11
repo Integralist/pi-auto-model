@@ -19,7 +19,7 @@ const luna: PhysicalPair = {
   provider: "github-copilot", model: "gpt-6-luna", effort: "high",
 };
 const sol2: PhysicalPair = {
-  provider: "github-copilot", model: "gpt-6.2-sol", effort: "low",
+  provider: "github-copilot", model: "gpt-6.2-sol", effort: "medium",
 };
 const usage = {
   input: 12, output: 2, cacheRead: 3, cacheWrite: 4, reasoning: 1,
@@ -125,7 +125,7 @@ describe("classification and payload isolation", () => {
   });
 
   test.each([
-    ["trivial", "gpt-6.1-terra", "low"], ["moderate", "gpt-6.2-sol", "low"],
+    ["trivial", "gpt-6.1-terra", "low"], ["moderate", "gpt-6.2-sol", "medium"],
     ["complex", "gpt-6.2-sol", "xhigh"], ["frontier", "gpt-6.2-astra", "high"],
   ])("valid metadata %s avoids classifier work", async (tier, model, effort) => {
     const f = fixture(response("trivial"));

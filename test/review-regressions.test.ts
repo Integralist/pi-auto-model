@@ -78,7 +78,7 @@ test.each(["skill", "typed"])("host image omission preserves the accepted %s tas
       : [fauxAssistantMessage("moderate"), fauxAssistantMessage("main")]);
     await f.session.prompt(kind === "skill" ? "/skill:small" : "draft a short PR", { images });
     expect(last(f).model).toBe(kind === "skill" ? "gpt-6.1-terra" : "gpt-6.2-sol");
-    expect(last(f).thinkingLevel).toBe(kind === "skill" ? "low" : "low");
+    expect(last(f).thinkingLevel).toBe(kind === "skill" ? "low" : "medium");
     expect(f.faux.state.callCount).toBe(kind === "skill" ? 1 : 2);
     const user = f.session.messages.findLast((message) => message.role === "user");
     expect(JSON.stringify(user)).toMatch(/image|Image/);
@@ -178,7 +178,7 @@ test.each(["new", "fork"])("a later veto of %s preserves the running task and se
     expect(f.session).toBe(session); expect(f.session.sessionManager.getSessionId()).toBe(id);
     finish.release(); await pending;
     expect(last(f).stopReason).toBe("stop");
-    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium");
     expect(f.faux.state.callCount).toBe(2);
   } finally { finish.release(); f.close(); }
 });

@@ -66,16 +66,16 @@ test("persisted provider saves to pi-auto-model-provider.json without changing s
 });
 
 test.each([
-  ["gpt", "github-copilot", "gpt-6.2-sol", "low"],
-  ["bedrock", bedrockProvider, sonnet, "high"],
+  ["copilot-gpt", "github-copilot", "gpt-6.2-sol", "medium"],
+  ["bedrock-claude", bedrockProvider, sonnet, "high"],
   ["gemini", geminiProvider, hydrogen, "high"],
 ] as const)("persisted provider %s routes moderate tasks to %s/%s at %s and shows in status bar", async (name, provider, model, effort) => {
   const f = await fixture();
   try {
     await f.session.prompt("/automodel provider " + name);
     await selectAuto(f);
-    if (name === "gpt") f.respond("main");
-    else if (name === "bedrock") f.bedrock.setResponses([fauxAssistantMessage("main")]);
+    if (name === "copilot-gpt") f.respond("main");
+    else if (name === "bedrock-claude") f.bedrock.setResponses([fauxAssistantMessage("main")]);
     else f.gemini.setResponses([fauxAssistantMessage("main")]);
     await f.session.prompt("/skill:moderate");
     expect(last(f).provider).toBe(provider); expect(last(f).model).toBe(model); expect(last(f).thinkingLevel).toBe(effort);
@@ -84,10 +84,32 @@ test.each([
   } finally { await f.owner.dispose(); f.close(); }
 });
 
+test.each(["provider", "temp"])("copilot-claude works with %s and mirrors Bedrock tiers", async (command) => {
+  const f = await fixture();
+  try {
+    const claude = fauxProvider({
+      provider: "github-copilot",
+      models: ["haiku", "sonnet", "opus"].map((size) => ({ id: "claude-" + size + "-5.5", reasoning: true })),
+    });
+    for (const model of claude.models) model.thinkingLevelMap = { low: "low", high: "high", xhigh: "xhigh" };
+    f.runtime.registerNativeProvider(claude.provider);
+    await f.runtime.refresh({ allowNetwork: false });
+    await f.session.prompt("/automodel " + command + " copilot-claude");
+    const text = await status(f);
+    for (const mapping of ["trivial: github-copilot/claude-haiku-5.5 (high)", "moderate: github-copilot/claude-sonnet-5.5 (high)",
+      "complex: github-copilot/claude-opus-5.5 (high)", "frontier: github-copilot/claude-opus-5.5 (xhigh)",
+      "classifier: github-copilot/claude-haiku-5.5 (low)"]) expect(text).toContain(mapping);
+    await selectAuto(f);
+    claude.setResponses([fauxAssistantMessage("main")]);
+    await f.session.prompt("/skill:frontier");
+    expect(last(f)).toMatchObject({ provider: "github-copilot", model: "claude-opus-5.5", thinkingLevel: "xhigh", stopReason: "stop" });
+  } finally { await f.owner.dispose(); f.close(); }
+});
+
 test("persisted provider preserves classifier bounds and summary tier while routing classification and summaries", async () => {
   const f = await fixture({ configuration: globalPolicy() });
   try {
-    await f.session.prompt("/automodel provider bedrock"); await selectAuto(f);
+    await f.session.prompt("/automodel provider bedrock-claude"); await selectAuto(f);
     const requests: { model: string; effort?: string; maxTokens?: number }[] = [];
     f.bedrock.setResponses(["frontier", "main", "summary"].map((reply) => (_context, options, _state, model) => {
       requests.push({ model: model.id, effort: options?.reasoning, maxTokens: options?.maxTokens }); return fauxAssistantMessage(reply);
@@ -132,11 +154,11 @@ test("temp preset overrides persisted provider for the current session and temp 
   const f = await fixture();
   try {
     await f.session.prompt("/automodel provider gemini");
-    await f.session.prompt("/automodel temp gpt");
+    await f.session.prompt("/automodel temp copilot-gpt");
     const overridden = await status(f);
-    expect(overridden).toContain("mappings: session preset gpt (overrides persisted provider gemini)");
+    expect(overridden).toContain("mappings: session preset copilot-gpt (overrides persisted provider gemini)");
     await selectAuto(f);
-    expect(f.display.statuses.get("pi-auto-model")).toContain("temp gpt");
+    expect(f.display.statuses.get("pi-auto-model")).toContain("temp copilot-gpt");
     f.respond("gpt reply"); await f.session.prompt("/skill:trivial");
     expect(last(f).provider).toBe("github-copilot"); expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("low");
     expect(f.gemini.state.callCount).toBe(0);
@@ -153,16 +175,16 @@ test("saving a persisted provider while temp is active persists for new sessions
   const f = await fixture();
   try {
     await f.session.prompt("/automodel temp gemini");
-    await f.session.prompt("/automodel provider bedrock");
-    expect(JSON.parse(readFileSync(join(f.dir, "pi-auto-model-provider.json"), "utf8"))).toEqual({ version: 1, provider: "bedrock" });
+    await f.session.prompt("/automodel provider bedrock-claude");
+    expect(JSON.parse(readFileSync(join(f.dir, "pi-auto-model-provider.json"), "utf8"))).toEqual({ version: 1, provider: "bedrock-claude" });
     expect(f.display.notices.at(-1)?.text).toContain("Temporary preset gemini remains active");
-    expect(await status(f)).toContain("mappings: session preset gemini (overrides persisted provider bedrock)");
+    expect(await status(f)).toContain("mappings: session preset gemini (overrides persisted provider bedrock-claude)");
     await selectAuto(f); f.gemini.setResponses([fauxAssistantMessage("still gemini")]);
     await f.session.prompt("/skill:trivial");
     expect(last(f).provider).toBe(geminiProvider);
 
     await f.session.prompt("/automodel temp clear");
-    expect(await status(f)).toContain("mappings: persisted provider bedrock");
+    expect(await status(f)).toContain("mappings: persisted provider bedrock-claude");
     f.bedrock.setResponses([fauxAssistantMessage("now bedrock")]);
     await f.session.prompt("/skill:trivial");
     expect(last(f).provider).toBe(bedrockProvider);
@@ -191,12 +213,12 @@ test("persisted provider overrides saved pi-auto-model.json mappings and provide
 test("a persisted provider can be cleared even after its provider becomes unavailable", async () => {
   const f = await fixture();
   try {
-    await f.session.prompt("/automodel provider bedrock");
+    await f.session.prompt("/automodel provider bedrock-claude");
     f.runtime.registerNativeProvider({ ...f.bedrock.provider, filterModels: () => [] });
     await f.runtime.refresh({ allowNetwork: false });
     await f.session.reload();
     const text = await status(f);
-    expect(text).toContain("mappings: persisted provider bedrock"); expect(text).toContain("(high) [unavailable]");
+    expect(text).toContain("mappings: persisted provider bedrock-claude"); expect(text).toContain("(high) [unavailable]");
     await f.session.prompt("/automodel provider clear");
     expect(await status(f)).toContain("mappings: saved/default");
     await selectAuto(f); f.respond(); await f.session.prompt("/skill:trivial");
@@ -217,7 +239,7 @@ test.each(["missing", "filtered", "unsupported", "no auth"])("an unavailable per
       auth: { apiKey: { name: "offline", resolve: async () => reason === "no auth" ? undefined : { auth: {} }, check } },
     });
     await f.runtime.refresh({ allowNetwork: false }); check.mockClear();
-    await f.session.prompt("/automodel provider bedrock");
+    await f.session.prompt("/automodel provider bedrock-claude");
     expect(f.display.notices.at(-1)?.text).toContain("Unavailable exact Auto mapping");
     expect(readdirSync(f.dir)).not.toContain("pi-auto-model-provider.json");
     expect(await status(f)).toContain("mappings: saved/default");
@@ -254,7 +276,7 @@ test("configure still edits pi-auto-model.json without copying or clearing the p
     await f.session.prompt("/automodel provider gemini");
     f.display.answers.push("Review and save", true); await f.session.prompt("/automodel configure");
     const saved = JSON.parse(readFileSync(join(f.dir, "pi-auto-model.json"), "utf8"));
-    expect(saved.tiers.moderate).toEqual({ provider: "github-copilot", model: "gpt-6.2-sol", effort: "low" });
+    expect(saved.tiers.moderate).toEqual({ provider: "github-copilot", model: "gpt-6.2-sol", effort: "medium" });
     expect(f.display.notices.at(-1)?.text).toContain("Persisted provider gemini remains active");
     expect(await status(f)).toContain("mappings: persisted provider gemini");
   } finally { await f.owner.dispose(); f.close(); }
@@ -280,12 +302,12 @@ test("busy provider change waits for safe idle before saving and applying", asyn
     await selectAuto(f);
     f.faux.setResponses([async () => { started.release(); await finish.promise; return fauxAssistantMessage("main"); }]);
     pending = f.session.prompt("/skill:trivial"); await started.promise;
-    await f.session.prompt("/automodel provider bedrock");
+    await f.session.prompt("/automodel provider bedrock-claude");
     expect(readdirSync(f.dir)).not.toContain("pi-auto-model-provider.json");
     expect(f.session.isStreaming).toBe(true);
     finish.release(); await pending;
-    await expect.poll(async () => status(f)).toContain("mappings: persisted provider bedrock");
-    expect(JSON.parse(readFileSync(join(f.dir, "pi-auto-model-provider.json"), "utf8"))).toEqual({ version: 1, provider: "bedrock" });
+    await expect.poll(async () => status(f)).toContain("mappings: persisted provider bedrock-claude");
+    expect(JSON.parse(readFileSync(join(f.dir, "pi-auto-model-provider.json"), "utf8"))).toEqual({ version: 1, provider: "bedrock-claude" });
     f.bedrock.setResponses([fauxAssistantMessage("next")]); await f.session.prompt("/skill:trivial");
     expect(last(f).provider).toBe(bedrockProvider); expect(last(f).thinkingLevel).toBe("high");
   } finally { finish.release(); await pending?.catch(() => {}); await f.owner.dispose(); f.close(); }
@@ -295,7 +317,7 @@ test.each(["provider", "provider absent", "provider gemini extra", "provider cle
   const f = await fixture();
   try {
     await f.session.prompt("/automodel " + args);
-    expect(f.display.notices.at(-1)?.text).toContain("/automodel provider gpt|bedrock|gemini|clear");
+    expect(f.display.notices.at(-1)?.text).toContain("/automodel provider copilot-gpt|copilot-claude|bedrock-claude|gemini|clear");
     expect(readdirSync(f.dir)).not.toContain("pi-auto-model-provider.json");
     expect(await status(f)).toContain("mappings: saved/default");
   } finally { await f.owner.dispose(); f.close(); }

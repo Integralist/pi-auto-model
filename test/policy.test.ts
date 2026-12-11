@@ -17,7 +17,7 @@ const luna: PhysicalPair = {
 const lunaMedium: PhysicalPair = { ...luna, effort: "medium" };
 const lunaXhigh: PhysicalPair = { ...luna, effort: "xhigh" };
 const solLow: PhysicalPair = {
-  provider: "github-copilot", model: "gpt-6.2-sol", effort: "low",
+  provider: "github-copilot", model: "gpt-6.2-sol", effort: "medium",
 };
 const sol2: PhysicalPair = {
   provider: "github-copilot", model: "gpt-6.2-sol", effort: "xhigh",
@@ -321,7 +321,7 @@ describe("physical evidence and effort-only", () => {
 
     f.catalog.delete("github-copilot/gpt-6.2-sol");
     expect(() => resolveRoute(undefined, { fallbackTier: "moderate" }, f.registry))
-      .toThrow(/No available physical pair for tier "moderate" \(github-copilot\/gpt-6\.2-sol \(low\)\).*Select an available physical model and effort/);
+      .toThrow(/No available physical pair for tier "moderate" \(github-copilot\/gpt-6\.2-sol \(medium\)\).*Select an available physical model and effort/);
   });
 
   test("effort-only uses the captured model instead of the mapped model", () => {

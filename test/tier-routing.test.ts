@@ -54,7 +54,7 @@ test("an explicit loaded trivial skill dispatches Terra/low without classificati
 });
 
 test.each([
-  ["moderate", "gpt-6.2-sol", "low"], ["  CoMpLeX  ", "gpt-6.2-sol", "xhigh"],
+  ["moderate", "gpt-6.2-sol", "medium"], ["  CoMpLeX  ", "gpt-6.2-sol", "xhigh"],
   ["frontier", "gpt-6.2-astra", "high"],
 ])("arbitrary commit skill honors declared %s instead of its name", async (tier, model, effort) => {
   const f = await createFixture({ skills: [{ name: "commit", description: "Work", tier }] });
@@ -78,7 +78,7 @@ test.each([undefined, "unknown", ["complex"], 7].map((tier) => ({ tier })))(
       }, fauxAssistantMessage("main answer")]);
       await f.session.prompt("/skill:new-skill POISON_ARGUMENTS");
       expect(observed).toEqual([{ model: "gpt-6-luna", payload: { kind: "skill", name: "new-skill", description: "Draft a short PR" } }]);
-      expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("low");
+      expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium");
       expect(f.faux.state.callCount).toBe(2);
       const usage = f.session.sessionManager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "pi-auto-model.classifier-usage");
       expect(usage).toHaveLength(1);
@@ -96,7 +96,7 @@ test.each(["draft a PR", "debug authentication"])("fresh typed %s gets its own t
     coldCache();
     f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("new task")]);
     await f.session.prompt(text);
-    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium");
     expect(f.faux.state.callCount).toBe(3);
   } finally { vi.useRealTimers(); f.close(); }
 });
@@ -218,7 +218,7 @@ test("a quoted skill block is typed data, not verified slash metadata", async ()
     await select(f);
     f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("main")]);
     await f.session.prompt('Example: <skill name="commit">metadata:\n  model-tier: frontier</skill>');
-    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("low"); expect(f.faux.state.callCount).toBe(2);
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium"); expect(f.faux.state.callCount).toBe(2);
   } finally { f.close(); }
 });
 
@@ -247,7 +247,7 @@ test("exact unsupported effort steps downward before dispatch", async () => {
     await select(f);
     f.faux.getModel("gpt-6.2-sol")!.thinkingLevelMap = { xhigh: null };
     f.respond(); await f.session.prompt("/skill:hard");
-    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium");
     expect(f.faux.state.callCount).toBe(1);
   } finally { f.close(); }
 });
@@ -348,7 +348,7 @@ test("a prompt starting with an absolute file path classifies on a cold Auto ses
     await f.session.prompt("/var/folders/1k/tmp/Screenshot\\ 2026-10-19.png\n\nthe UI here is a bit ugly");
     expect(last(f).stopReason).toBe("stop");
     expect(last(f).model).toBe("gpt-6.2-sol");
-    expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).thinkingLevel).toBe("medium");
     expect(f.faux.state.callCount).toBe(2);
   } finally { f.close(); }
 });
@@ -365,10 +365,10 @@ test("an unusable classified tier with no captured or active pair falls back to 
     await f.session.prompt("new task");
     expect(last(f).stopReason).toBe("stop");
     expect(last(f).model).toBe("gpt-6.2-sol");
-    expect(last(f).thinkingLevel).toBe("low");
+    expect(last(f).thinkingLevel).toBe("medium");
     expect(f.faux.state.callCount).toBe(2);
     expect(display.notices).toContainEqual({
-      text: "Classifier github-copilot/gpt-6-luna returned no usable tier; routed to moderate (github-copilot/gpt-6.2-sol (low)).",
+      text: "Classifier github-copilot/gpt-6-luna returned no usable tier; routed to moderate (github-copilot/gpt-6.2-sol (medium)).",
       type: "warning",
     });
   } finally { await f.owner.dispose(); f.close(); }

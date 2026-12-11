@@ -27,7 +27,16 @@ type Hooks = {
 const entryType = "pi-auto-model.controls";
 const temporaryEntryType = "pi-auto-model.temp";
 const namedPresets = {
-  bedrock: {
+  "copilot-claude": {
+    tiers: {
+      trivial: { provider: "github-copilot", model: "claude-haiku-5.5", effort: "high" },
+      moderate: { provider: "github-copilot", model: "claude-sonnet-5.5", effort: "high" },
+      complex: { provider: "github-copilot", model: "claude-opus-5.5", effort: "high" },
+      frontier: { provider: "github-copilot", model: "claude-opus-5.5", effort: "xhigh" },
+    },
+    classifier: { provider: "github-copilot", model: "claude-haiku-5.5", effort: "low" },
+  },
+  "bedrock-claude": {
     tiers: {
       trivial: { provider: "amazon-bedrock", model: "anthropic.claude-haiku-5-5", effort: "high" },
       moderate: { provider: "amazon-bedrock", model: "anthropic.claude-sonnet-5-5", effort: "high" },
@@ -45,11 +54,11 @@ const namedPresets = {
     },
     classifier: { provider: "google-vertex", model: "gemini-4-hydrogen", effort: "low" },
   },
-} satisfies Record<Exclude<ProviderPreset, "gpt">, { tiers: Configuration["tiers"]; classifier: PhysicalPair }>;
+} satisfies Record<Exclude<ProviderPreset, "copilot-gpt">, { tiers: Configuration["tiers"]; classifier: PhysicalPair }>;
 
 function presetPolicy(config: Configuration, group: ProviderPreset | undefined): Configuration {
   if (!group) return config;
-  const mappings = group === "gpt" ? defaultMappings() : structuredClone(namedPresets[group]);
+  const mappings = group === "copilot-gpt" ? defaultMappings() : structuredClone(namedPresets[group]);
   return { ...config, tiers: mappings.tiers, classifier: { ...config.classifier, ...mappings.classifier } };
 }
 
@@ -131,10 +140,10 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
       const raw = entry.data as { version?: unknown; group?: unknown } | null;
       if (!raw || typeof raw !== "object" || Array.isArray(raw) || raw.version !== 1
         || Object.keys(raw).sort().join(",") !== "group,version"
-        || (raw.group !== null && (typeof raw.group !== "string" || !providerPresets.includes(raw.group as ProviderPreset)))) {
+        || (raw.group !== null && raw.group !== "gpt" && raw.group !== "bedrock" && (typeof raw.group !== "string" || !providerPresets.includes(raw.group as ProviderPreset)))) {
         temporaryFailure = "Invalid temporary Auto preset at branch entry " + entry.id + ": expected version 1 and a known preset group or null. Use /automodel temp clear.";
         report(ctx, temporaryFailure, "error");
-      } else temporaryGroup = (raw.group as ProviderPreset | null) ?? undefined;
+      } else temporaryGroup = raw.group === "gpt" ? "copilot-gpt" : raw.group === "bedrock" ? "bedrock-claude" : (raw.group as ProviderPreset | null) ?? undefined;
     }
     status(ctx);
   }
@@ -254,8 +263,8 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
     description: "Auto status/mode/configure/provider/temp — select Auto or a physical model through /model",
     getArgumentCompletions: (prefix) => [
       "status", "configure", "mode model-and-effort", "mode effort-only",
-      "provider gpt", "provider bedrock", "provider gemini", "provider clear",
-      "temp gpt", "temp bedrock", "temp gemini", "temp clear",
+      "provider copilot-gpt", "provider copilot-claude", "provider bedrock-claude", "provider gemini", "provider clear",
+      "temp copilot-gpt", "temp copilot-claude", "temp bedrock-claude", "temp gemini", "temp clear",
     ].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
     handler: async (args, ctx) => {
       const words = args.trim().split(/\s+/), verb = words[0] || "status";
@@ -286,7 +295,7 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
       if (verb === "temp" && words.length === 2 && [...providerPresets, "clear"].includes(words[1]!)) {
         await defer({ kind: "temp", group: words[1] === "clear" ? undefined : words[1] as ProviderPreset }, ctx); return;
       }
-      report(ctx, "Use /model to enter or leave Auto. Use /automodel status|configure or /automodel mode model-and-effort|effort-only or /automodel provider gpt|bedrock|gemini|clear or /automodel temp gpt|bedrock|gemini|clear.", "error");
+      report(ctx, "Use /model to enter or leave Auto. Use /automodel status|configure or /automodel mode model-and-effort|effort-only or /automodel provider copilot-gpt|copilot-claude|bedrock-claude|gemini|clear or /automodel temp copilot-gpt|copilot-claude|bedrock-claude|gemini|clear.", "error");
     },
   });
   pi.on("session_start", async (_event, ctx) => {

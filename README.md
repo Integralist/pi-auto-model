@@ -1,17 +1,62 @@
 # Pi Auto Model
 
-Pi Auto Model routes the main conversation through configured physical model
-and effort pairs. It uses shared task-tier metadata when available and a bounded
-classifier otherwise. The extension is opt-in; Pi owns model selection.
+Pi Auto Model is an opt-in extension for Pi that picks a model and reasoning
+effort for each task. Select Auto in Pi's model picker to use it. If a task
+declares a difficulty tier, Auto uses it. Otherwise, a classifier model picks
+one.
 
-A switch re-sends the whole conversation without the provider's prompt cache.
-So for an hour after an answer, a typed task or a `/skill:` command only
-switches up to a bigger tier; a same-size or smaller one keeps the current
-pair. Editing a mapping, switching the persisted provider, or applying a
-temporary preset still takes effect on the next task.
+Switching models resends the conversation without the provider's prompt cache.
+For one hour after an answer, a typed task or a `/skill:` command keeps the
+current model and effort unless the new task needs a higher tier. Changes to
+mappings or presets still take effect on the next task.
 
-For selection, routing, and fallback rules, see the
-[model state diagrams](docs/model-state.md).
+## TL;DR
+
+Pi asks Auto what to use. Auto passes the task and current model and effort to
+the routing policy, which chooses the model and effort for the turn.
+
+```mermaid
+sequenceDiagram
+    participant Pi
+    participant Auto
+    participant Policy
+    Pi->>Auto: Request a route for the user turn
+    Auto->>Policy: Pass the verified task and current pair
+    Policy->>Policy: Use a declared tier or classify the task
+    Policy-->>Auto: Return the physical pair
+    Auto-->>Pi: Return model, effort, and routing state
+```
+
+Each preset defines which model classifies tasks and which model answers at
+each tier. Both Copilot presets use GitHub Copilot; `bedrock-claude` uses Amazon
+Bedrock, and `gemini` uses Google Vertex AI.
+
+| Preset | Use | Model | Effort |
+| --- | --- | --- | --- |
+| `copilot-gpt` | Trivial | `gpt-6.1-terra` | `low` |
+| `copilot-gpt` | Moderate | `gpt-6.2-sol` | `medium` |
+| `copilot-gpt` | Complex | `gpt-6.2-sol` | `xhigh` |
+| `copilot-gpt` | Frontier | `gpt-6.2-astra` | `high` |
+| `copilot-gpt` | Classifier | `gpt-6-luna` | `low` |
+| `copilot-claude` | Trivial | `claude-haiku-5.5` | `high` |
+| `copilot-claude` | Moderate | `claude-sonnet-5.5` | `high` |
+| `copilot-claude` | Complex | `claude-opus-5.5` | `high` |
+| `copilot-claude` | Frontier | `claude-opus-5.5` | `xhigh` |
+| `copilot-claude` | Classifier | `claude-haiku-5.5` | `low` |
+| `bedrock-claude` | Trivial | `anthropic.claude-haiku-5-5` | `high` |
+| `bedrock-claude` | Moderate | `anthropic.claude-sonnet-5-5` | `high` |
+| `bedrock-claude` | Complex | `anthropic.claude-opus-5-5` | `high` |
+| `bedrock-claude` | Frontier | `anthropic.claude-opus-5-5` | `xhigh` |
+| `bedrock-claude` | Classifier | `anthropic.claude-haiku-5-5` | `low` |
+| `gemini` | Trivial | `gemini-4-hydrogen` | `medium` |
+| `gemini` | Moderate | `gemini-4-hydrogen` | `high` |
+| `gemini` | Complex | `gemini-4-neon` | `high` |
+| `gemini` | Frontier | `gemini-4-neon` | `xhigh` |
+| `gemini` | Classifier | `gemini-4-hydrogen` | `low` |
+
+Without a preset or custom mappings, Auto uses the `copilot-gpt` defaults.
+See [provider presets](#provider-presets-persisted-and-session-only) to switch,
+or [model state diagrams](docs/model-state.md) for routing and fallback rules.
 
 ## Requirements
 
@@ -55,11 +100,12 @@ The other `/automodel` options are:
 - `status` shows the selected model, mode, effective mappings, active provider
   or temporary preset, and availability guidance.
 - `configure` edits and saves the global four tier mappings and classifier pair.
-- `provider gpt`, `provider bedrock`, or `provider gemini` persists that preset
+- `provider copilot-gpt`, `provider copilot-claude`,
+  `provider bedrock-claude`, or `provider gemini` persists that preset
   as the default for this and future sessions.
 - `provider clear` removes the persisted provider and returns to saved/default
   mappings.
-- `temp gpt`, `temp bedrock`, or `temp gemini` uses that preset only in the
+- `temp copilot-gpt`, `temp copilot-claude`, `temp bedrock-claude`, or `temp gemini` uses that preset only in the
   current session.
 - `temp clear` removes the session preset and returns to the persisted provider
   or saved/default mappings.
@@ -72,29 +118,20 @@ just because a mode preference exists.
 There is no `/automodel on` or `/automodel off` option. Select Auto or a physical
 model with Pi's `/model` picker.
 
-## Default GPT mappings
-
-The built-in defaults use the `github-copilot` provider:
-
-| Use        | Model           | Effort  |
-| ---------- | --------------- | ------- |
-| Trivial    | `gpt-6.1-terra` | `low`   |
-| Moderate   | `gpt-6.2-sol`   | `low`   |
-| Complex    | `gpt-6.2-sol`   | `xhigh` |
-| Frontier   | `gpt-6.2-astra` | `high`  |
-| Classifier | `gpt-6-luna`    | `low`   |
-
 ## Provider presets (persisted and session-only)
 
-You can switch Auto across three built-in presets: `gpt` (the default
-`github-copilot` mappings above), `bedrock`, and `gemini`.
+Auto has four presets: `copilot-gpt` (the built-in defaults), `copilot-claude`,
+`bedrock-claude`, and `gemini`. The two Claude presets use Haiku 5.5 for classification
+and trivial work, Sonnet 5.5 for moderate work, and Opus 5.5 for complex and
+frontier work. Existing saved `gpt` selections load as `copilot-gpt`.
 
 To switch permanently across new sessions (for example, to spend a week on a
 different provider):
 
 ```txt
-/automodel provider gpt
-/automodel provider bedrock
+/automodel provider copilot-gpt
+/automodel provider copilot-claude
+/automodel provider bedrock-claude
 /automodel provider gemini
 /automodel provider clear
 ```
@@ -103,8 +140,9 @@ To override mappings only in the current session without changing shared
 settings:
 
 ```txt
-/automodel temp gpt
-/automodel temp bedrock
+/automodel temp copilot-gpt
+/automodel temp copilot-claude
+/automodel temp bedrock-claude
 /automodel temp gemini
 /automodel temp clear
 ```
@@ -116,7 +154,7 @@ Precedence from highest to lowest:
 3. Saved global policy in `pi-auto-model.json`.
 4. Built-in GPT defaults.
 
-The `bedrock` preset uses provider `amazon-bedrock` with these exact pairs:
+The `bedrock-claude` preset uses provider `amazon-bedrock` with these exact pairs:
 
 | Use        | Model                         | Effort  |
 | ---------- | ----------------------------- | ------- |

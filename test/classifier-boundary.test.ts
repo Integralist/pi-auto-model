@@ -40,7 +40,7 @@ test("native physical classification is isolated from selected Auto and session 
       current: sol, captured: sol,
     }, registry, { onClassifierUsage: (record) => usageRecords.push(record) });
     expect(result.model.id).toBe("gpt-6.2-sol");
-    expect(result.thinkingLevel).toBe("low");
+    expect(result.thinkingLevel).toBe("medium");
     expect(observed).toHaveLength(1);
     expect(observed[0]!.model).toBe("gpt-6-luna");
     expect(observed[0]!.api).not.toBe("pi-virtual");
@@ -72,8 +72,8 @@ test("native physical classification is isolated from selected Auto and session 
 
 test.each([
   ["plan a new feature", "complex", "gpt-6.2-sol", "xhigh"],
-  ["implement the approved task list", "moderate", "gpt-6.2-sol", "low"],
-  ["debug authentication", "moderate", "gpt-6.2-sol", "low"],
+  ["implement the approved task list", "moderate", "gpt-6.2-sol", "medium"],
+  ["debug authentication", "moderate", "gpt-6.2-sol", "medium"],
   ["draft a short PR description", "trivial", "gpt-6.1-terra", "low"],
   ["summarize the completed work", "trivial", "gpt-6.1-terra", "low"],
 ])("native classifier observes only the typed task: %s", async (text, tier, model, effort) => {

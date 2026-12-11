@@ -51,7 +51,11 @@ test.each([null, [], {}, { version: 2, provider: "gemini" }, { version: 1, provi
   expect(() => validateProviderPreference(raw)).toThrow(/Invalid Auto provider/);
 });
 
-test.each(["gpt", "bedrock", "gemini", null] as const)("provider preferences validate %s", (provider) => {
+test("legacy GPT preference loads under its new name", () => {
+  expect(validateProviderPreference({ version: 1, provider: "gpt" })).toEqual({ version: 1, provider: "copilot-gpt" });
+});
+
+test.each(["copilot-gpt", "copilot-claude", "bedrock-claude", "gemini", null] as const)("provider preferences validate %s", (provider) => {
   expect(validateProviderPreference({ version: 1, provider })).toEqual({ version: 1, provider });
 });
 
