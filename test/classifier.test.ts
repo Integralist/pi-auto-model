@@ -47,7 +47,7 @@ function fixture(message: AssistantMessage = response()) {
       { id: "gpt-6.1-terra", reasoning: true },
       { id: "gpt-6.1-sol", reasoning: true },
       { id: "gpt-6.2-sol", reasoning: true },
-      { id: "gpt-6.2-astra", reasoning: true },
+      { id: "gpt-6.3-astra", reasoning: true },
     ],
   });
   for (const model of fake.models) model.thinkingLevelMap = { low: "low", high: "high", xhigh: "xhigh" };
@@ -126,7 +126,7 @@ describe("classification and payload isolation", () => {
 
   test.each([
     ["trivial", "gpt-6.1-terra", "low"], ["moderate", "gpt-6.2-sol", "medium"],
-    ["complex", "gpt-6.2-sol", "xhigh"], ["frontier", "gpt-6.2-astra", "high"],
+    ["complex", "gpt-6.2-sol", "xhigh"], ["frontier", "gpt-6.3-astra", "high"],
   ])("valid metadata %s avoids classifier work", async (tier, model, effort) => {
     const f = fixture(response("trivial"));
     const result = await resolveTaskRoute(undefined, skill(`  ${tier.toUpperCase()}  `), f.registry);

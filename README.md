@@ -36,7 +36,7 @@ Bedrock, and `gemini` uses Google Vertex AI.
 | `copilot-gpt` | Trivial | `gpt-6.1-terra` | `low` |
 | `copilot-gpt` | Moderate | `gpt-6.2-sol` | `medium` |
 | `copilot-gpt` | Complex | `gpt-6.2-sol` | `xhigh` |
-| `copilot-gpt` | Frontier | `gpt-6.2-astra` | `high` |
+| `copilot-gpt` | Frontier | `gpt-6.3-astra` | `high` |
 | `copilot-gpt` | Classifier | `gpt-6-luna` | `low` |
 | `copilot-claude` | Trivial | `claude-haiku-5.5` | `high` |
 | `copilot-claude` | Moderate | `claude-sonnet-5.5` | `high` |

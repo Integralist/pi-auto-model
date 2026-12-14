@@ -59,7 +59,7 @@ const defaults: Configuration = {
     trivial: { provider: "github-copilot", model: "gpt-6.1-terra", effort: "low" },
     moderate: { provider: "github-copilot", model: "gpt-6.2-sol", effort: "medium" },
     complex: { provider: "github-copilot", model: "gpt-6.2-sol", effort: "xhigh" },
-    frontier: { provider: "github-copilot", model: "gpt-6.2-astra", effort: "high" },
+    frontier: { provider: "github-copilot", model: "gpt-6.3-astra", effort: "high" },
   },
   classifier: {
     provider: "github-copilot", model: "gpt-6-luna", effort: "low",

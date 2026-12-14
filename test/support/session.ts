@@ -48,7 +48,7 @@ export async function createFixture(options: Options = {}) {
       { id: "gpt-6-luna", reasoning: true },
       { id: "gpt-6.1-terra", reasoning: true },
       { id: "gpt-6.2-sol", reasoning: true },
-      { id: "gpt-6.2-astra", reasoning: true },
+      { id: "gpt-6.3-astra", reasoning: true },
     ],
     tokensPerSecond: 1000000,
   });
