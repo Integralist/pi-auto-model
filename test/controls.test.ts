@@ -123,6 +123,43 @@ test("busy mode changes return promptly and leave the active task's physical pai
   } finally { finish.release(); await f.owner.dispose(); f.close(); }
 });
 
+test("escalation gate persists in pi-auto-model-gate.json without selecting Auto or changing mode", async () => {
+  const display = createUI();
+  const f = await createFixture({ ui: display.ui, mode: "tui", skills: [small] });
+  try {
+    expect(readdirSync(f.dir)).not.toContain("pi-auto-model-gate.json");
+    await f.session.prompt("/automodel gate model-upgrade");
+    expect(JSON.parse(readFileSync(join(f.dir, "pi-auto-model-gate.json"), "utf8")))
+      .toEqual({ version: 1, gate: "model-upgrade" });
+    expect(f.session.model?.id).toBe("gpt-6.1-sol");
+    expect(readdirSync(f.dir)).not.toContain("pi-auto-model-state.json");
+    await f.session.prompt("/automodel status");
+    expect(display.notices.at(-1)?.text).toContain("gate: model-upgrade");
+    await selectAuto(f);
+    expect(display.statuses.get("pi-auto-model")).toContain("gate model-upgrade");
+    await f.session.prompt("/automodel gate off");
+    expect(JSON.parse(readFileSync(join(f.dir, "pi-auto-model-gate.json"), "utf8")))
+      .toEqual({ version: 1, gate: "off" });
+    expect(display.statuses.get("pi-auto-model")).not.toContain("gate");
+  } finally { await f.owner.dispose(); f.close(); }
+});
+
+test("corrupt pi-auto-model-gate.json reports actionable error and blocks automatic routing", async () => {
+  const display = createUI();
+  const f = await createFixture({
+    ui: display.ui, mode: "tui", skills: [small],
+    setup: (dir) => writeFileSync(join(dir, "pi-auto-model-gate.json"), JSON.stringify({ version: 1, gate: "always" })),
+  });
+  try {
+    expect(display.notices.map((n) => n.text).join("\n")).toContain("pi-auto-model-gate.json");
+    await selectAuto(f);
+    f.respond(); await f.session.prompt("/skill:small");
+    expect(last(f).stopReason).toBe("error");
+    expect(last(f).errorMessage).toContain("pi-auto-model-gate.json");
+    expect(f.faux.state.callCount).toBe(0);
+  } finally { await f.owner.dispose(); f.close(); }
+});
+
 test("corrupt policy reports its path and sends no automatic request", async () => {
   const display = createUI(), f = await createFixture({ ui: display.ui, mode: "tui", setup: (dir) => writeFileSync(join(dir, "pi-auto-model.json"), "{") });
   try {

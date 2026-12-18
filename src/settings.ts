@@ -8,6 +8,19 @@ export type Preferences = { version: 2; mode: Configuration["mode"] };
 export const providerPresets = ["copilot-gpt", "copilot-claude", "bedrock-claude", "gemini"] as const satisfies readonly string[];
 export type ProviderPreset = typeof providerPresets[number];
 export type ProviderPreference = { version: 1; provider: ProviderPreset | null };
+export const gateModes = ["off", "model-upgrade", "complex", "frontier"] as const satisfies readonly string[];
+export type GateMode = typeof gateModes[number];
+export type GatePreference = { version: 1; gate: GateMode };
+
+export function validateGatePreference(raw: unknown): GatePreference {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid Auto gate: expected an object.");
+  const value = raw as Record<string, unknown>;
+  const keys = Object.keys(value).sort().join(",");
+  if (value.version !== 1 || keys !== "gate,version" || typeof value.gate !== "string" || !gateModes.includes(value.gate as GateMode)) {
+    throw new Error(`Invalid Auto gate: expected version 1 and gate ${gateModes.join(", ")}.`);
+  }
+  return { version: 1, gate: value.gate as GateMode };
+}
 
 export function validateProviderPreference(raw: unknown): ProviderPreference {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid Auto provider: expected an object.");

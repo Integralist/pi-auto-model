@@ -13,6 +13,7 @@ import {
   MAX_WARM_HOLD_TURNS,
   WARM_MIN_CONTEXT_TOKENS,
   describeClassificationFailure,
+  planEscalationGate,
   resolveRoute,
   resolveTaskRoute,
   warmWindowMs,
@@ -24,7 +25,7 @@ import {
 } from "../src/policy.ts";
 import { formatPair } from "../src/settings.ts";
 
-type State = { version: 1; current: PhysicalPair; captured?: PhysicalPair; tier?: Tier; heldTurns?: number };
+type State = { version: 1; current: PhysicalPair; captured?: PhysicalPair; tier?: Tier; heldTurns?: number; spike?: boolean };
 type Candidate = {
   expected: string;
   task?: TaskInput["task"];
@@ -66,12 +67,13 @@ function pair(value: unknown, ctx: ExtensionContext, requireSupportedEffort = tr
 
 function state(value: unknown, ctx: ExtensionContext): State | undefined {
   if (!value || typeof value !== "object" || (value as { version?: unknown }).version !== 1) return undefined;
-  const raw = value as { current?: unknown; captured?: unknown; tier?: unknown; heldTurns?: unknown };
+  const raw = value as { current?: unknown; captured?: unknown; tier?: unknown; heldTurns?: unknown; spike?: unknown };
   // Saved pairs establish identity; actual route evidence is validated separately.
   const current = pair(raw.current, ctx, false);
   const tier = typeof raw.tier === "string" && tiers.includes(raw.tier as Tier) ? raw.tier as Tier : undefined;
   const heldTurns = typeof raw.heldTurns === "number" && Number.isSafeInteger(raw.heldTurns) && raw.heldTurns > 0
     ? raw.heldTurns : undefined;
+  const spike = raw.spike === true ? true : undefined;
   return current
     ? {
       version: 1,
@@ -79,6 +81,7 @@ function state(value: unknown, ctx: ExtensionContext): State | undefined {
       captured: pair(raw.captured, ctx, false),
       ...(tier ? { tier } : {}),
       ...(heldTurns ? { heldTurns } : {}),
+      ...(spike ? { spike } : {}),
     }
     : undefined;
 }
@@ -113,25 +116,25 @@ function branchCurrent(ctx: ExtensionContext): PhysicalPair | undefined {
   return undefined;
 }
 
-// The saved tier while the branch's last answer after any cache-invalidating rewrite
-// is within its provider's prompt-cache window, large enough to be worth preserving,
-// and under the consecutive hold cap.
-function warmTier(ctx: ExtensionContext, saved: State | undefined): Tier | undefined {
-  if (!saved?.tier || (saved.heldTurns ?? 0) >= MAX_WARM_HOLD_TURNS) return undefined;
+// Inspects the branch's last answer after any cache-invalidating rewrite to determine
+// whether the prompt cache is warm (for cache-break warnings) and eligible for warm holding.
+function warmInfo(ctx: ExtensionContext, saved: State | undefined): { tier?: Tier; contextTokens?: number } {
   const branch = ctx.sessionManager.getBranch();
   const invalidated = branch.findLastIndex((entry) => entry.type === "compaction"
     || entry.type === "context_edit"
     || (entry.type === "custom" && entry.customType === "pi-shake"));
   const last = branch.slice(invalidated + 1).findLast((entry) => entry.type === "message"
     && entry.message.role === "assistant" && entry.message.stopReason !== "error" && entry.message.stopReason !== "aborted");
-  if (last?.type !== "message" || last.message.role !== "assistant") return undefined;
+  if (last?.type !== "message" || last.message.role !== "assistant") return {};
   const usage = last.message.usage;
   const contextTokens = usage
     ? (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0)
     : 0;
-  if (contextTokens < WARM_MIN_CONTEXT_TOKENS) return undefined;
+  if (contextTokens < WARM_MIN_CONTEXT_TOKENS) return {};
   const windowMs = warmWindowMs({ provider: last.message.provider, model: last.message.model });
-  return Date.now() - last.message.timestamp < windowMs ? saved.tier : undefined;
+  if (Date.now() - last.message.timestamp >= windowMs) return {};
+  const holdEligible = saved?.tier && !saved.spike && (saved.heldTurns ?? 0) < MAX_WARM_HOLD_TURNS;
+  return { ...(holdEligible ? { tier: saved.tier } : {}), contextTokens };
 }
 
 const mainToolArgKeys = ["path", "file_path", "command", "query", "pattern", "url", "task", "name", "action"] as const;
@@ -294,10 +297,13 @@ export default function autoModel(pi: ExtensionAPI, configuration?: unknown, opt
       const task = owned && candidate.task
         ? (candidate.task.kind === "typed" && prev ? { ...candidate.task, previousTurn: prev } : candidate.task)
         : undefined;
-      const result = await resolveTaskRoute(controls.policy(ctx), {
+      const activePolicy = controls.policy(ctx);
+      const activeGate = controls.gate();
+      const warm = owned && candidate.task ? warmInfo(ctx, saved) : {};
+      const result = await resolveTaskRoute(activePolicy, {
         task, current, captured: startup,
         // A prompt or skill while the cache is warm is re-sent uncached on a switch, so only a bigger tier is worth it.
-        warmTier: owned && candidate.task ? warmTier(ctx, saved) : undefined,
+        warmTier: warm.tier,
       }, ctx.modelRegistry, {
         signal: request.signal, lifecycleSignal: originSignal,
         onClassifierUsage(record) {
@@ -313,26 +319,72 @@ export default function autoModel(pi: ExtensionAPI, configuration?: unknown, opt
       if (originSignal.aborted || version !== generation || sessionId !== activeSession) {
         throw new Error("Auto task was canceled before dispatch; submit it in the active session.");
       }
-      const chosen = physical(result.model, result.thinkingLevel)!;
+      let finalModel = result.model;
+      let finalEffort = result.thinkingLevel;
+      let tier = result.tier ?? saved?.tier;
+      let heldTurns = result.held
+        ? (saved?.heldTurns ?? 0) + 1
+        : (task ? 0 : (saved?.heldTurns ?? 0));
+      let spike: boolean | undefined = task ? undefined : saved?.spike;
+
+      if (owned && task && ctx.mode === "tui" && ctx.hasUI) {
+        const plan = planEscalationGate(activePolicy, {
+          gate: activeGate,
+          decision: result,
+          current,
+          currentTier: saved?.spike ? undefined : saved?.tier,
+          warmContextTokens: warm.contextTokens,
+        }, ctx.modelRegistry);
+        if (plan) {
+          const picked = await ctx.ui.select(plan.title, plan.actions.map((action) => action.label));
+          request.signal?.throwIfAborted();
+          if (originSignal.aborted || version !== generation || sessionId !== activeSession) {
+            throw new Error("Auto task was canceled before dispatch; submit it in the active session.");
+          }
+          const action = plan.actions.find((candidate) => candidate.label === picked) ?? plan.fallback;
+          const resolved = ctx.modelRegistry.find(action.pair.provider, action.pair.model);
+          if (resolved) {
+            finalModel = resolved;
+            finalEffort = action.pair.effort;
+            if (action.kind === "spike") {
+              tier = saved?.tier;
+              heldTurns = 0;
+              spike = true;
+            } else if (action.kind === "stay") {
+              tier = action.tier ?? saved?.tier;
+              heldTurns = current && action.pair.provider === current.provider && action.pair.model === current.model
+                ? (saved?.heldTurns ?? 0) : 0;
+              spike = undefined;
+            } else if (action.kind === "bump-effort") {
+              tier = action.tier ?? saved?.tier;
+              heldTurns = 0;
+              spike = undefined;
+            } else {
+              tier = action.tier;
+              heldTurns = 0;
+              spike = undefined;
+            }
+          }
+        }
+      }
+
+      const chosen = physical(finalModel, finalEffort)!;
       if (result.source === "fallback" && result.classification && ctx.hasUI) {
         ctx.ui.notify(
           `${describeClassificationFailure(result.classification)}; routed to ${result.tier} (${formatPair(chosen)}).`,
           "warning",
         );
       }
-      const tier = result.tier ?? saved?.tier;
-      const heldTurns = result.held
-        ? (saved?.heldTurns ?? 0) + 1
-        : (task ? 0 : (saved?.heldTurns ?? 0));
       return {
-        model: result.model,
-        thinkingLevel: result.thinkingLevel,
+        model: finalModel,
+        thinkingLevel: finalEffort,
         state: {
           version: 1,
           current: chosen,
           captured: startup,
           ...(tier ? { tier } : {}),
           ...(heldTurns > 0 ? { heldTurns } : {}),
+          ...(spike ? { spike } : {}),
         },
       };
     },

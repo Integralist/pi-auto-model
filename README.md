@@ -112,6 +112,11 @@ The other `/automodel` options are:
   current session.
 - `temp clear` removes the session preset and returns to the persisted provider
   or saved/default mappings.
+- `gate off`, `gate model-upgrade`, `gate complex`, or `gate frontier` persists
+  an opt-in interactive TUI confirmation gate before qualifying upward switches
+  (default `off`). When triggered, you can upgrade normally, take a non-sticky
+  one-turn spike, keep the current model at higher effort, or stay put.
+  Non-interactive modes never prompt.
 
 If Auto is already selected with `model-and-effort`, repeating that mode command
 can look like a no-op: it saves the current mode but does not change selection.
@@ -204,6 +209,8 @@ Files stored in Pi's agent directory:
 - `pi-auto-model-state.json` stores mode preferences.
 - `pi-auto-model-provider.json` stores the persisted provider preset saved by
   `/automodel provider`.
+- `pi-auto-model-gate.json` stores the opt-in escalation gate saved by
+  `/automodel gate`.
 
 Without these files, Auto uses its built-in defaults without creating any files.
 Removing the package does not delete them. To remove the Git installation,

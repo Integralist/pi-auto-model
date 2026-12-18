@@ -613,6 +613,149 @@ async function classifyTask(
   }
 }
 
+export type GateMode = "off" | "model-upgrade" | "complex" | "frontier";
+export type GateAction =
+  | { kind: "upgrade"; label: string; pair: PhysicalPair; tier: Tier }
+  | { kind: "spike"; label: string; pair: PhysicalPair; tier: Tier }
+  | { kind: "bump-effort"; label: string; pair: PhysicalPair; tier?: Tier }
+  | { kind: "stay"; label: string; pair: PhysicalPair; tier?: Tier };
+export type EscalationGatePlan = {
+  title: string;
+  actions: readonly GateAction[];
+  fallback: GateAction;
+};
+export type EscalationGateInput = {
+  gate: GateMode;
+  decision: RouteDecision;
+  current?: PhysicalPair;
+  currentTier?: Tier;
+  warmContextTokens?: number;
+};
+
+function inferTierForModel(config: Configuration, current: PhysicalPair | undefined): Tier | undefined {
+  if (!current) return undefined;
+  let matched: Tier | undefined;
+  for (const tier of tiers) {
+    const pair = config.tiers[tier];
+    if (pair.provider === current.provider && pair.model === current.model) matched = tier;
+  }
+  return matched;
+}
+
+function nextHigherEffort(model: Model<Api>, current: AutomaticEffort): AutomaticEffort | undefined {
+  const supported = getSupportedThinkingLevels(model);
+  const start = efforts.indexOf(current);
+  if (start < 0) return undefined;
+  for (let i = start + 1; i < efforts.length; i++) {
+    const candidate = efforts[i]!;
+    if (supported.includes(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+function pairText(pair: PhysicalPair): string {
+  return `${pair.provider}/${pair.model} (${pair.effort})`;
+}
+
+export function planEscalationGate(
+  rawConfiguration: unknown,
+  input: EscalationGateInput,
+  registry: RoutingRegistry,
+): EscalationGatePlan | undefined {
+  if (input.gate === "off") return undefined;
+  const { decision } = input;
+  if (decision.source !== "tier" || decision.held || !decision.tier) return undefined;
+  const config = validateConfiguration(rawConfiguration, registry);
+  const chosen: PhysicalPair = {
+    provider: decision.model.provider,
+    model: decision.model.id,
+    effort: decision.thinkingLevel,
+  };
+  const current = input.current;
+  if (current && current.provider === chosen.provider && current.model === chosen.model && current.effort === chosen.effort) {
+    return undefined;
+  }
+  const modelChanged = current !== undefined && (current.provider !== chosen.provider || current.model !== chosen.model);
+  const effectiveCurrentTier = input.currentTier ?? inferTierForModel(config, current);
+  const targetIndex = tiers.indexOf(decision.tier);
+  const currentIndex = effectiveCurrentTier ? tiers.indexOf(effectiveCurrentTier) : -1;
+  const isStepUp = currentIndex < targetIndex;
+
+  if (input.gate === "model-upgrade") {
+    if (!modelChanged || !isStepUp) return undefined;
+  } else if (input.gate === "complex") {
+    if ((decision.tier !== "complex" && decision.tier !== "frontier") || !isStepUp) return undefined;
+  } else if (input.gate === "frontier") {
+    if (decision.tier !== "frontier" || !isStepUp) return undefined;
+  }
+
+  const chosenLabel = pairText(chosen);
+  const cacheNote = modelChanged && input.warmContextTokens && input.warmContextTokens >= WARM_MIN_CONTEXT_TOKENS
+    ? ` — breaks ~${Math.round(input.warmContextTokens / 1000)}k warm cache on ${current.model}`
+    : "";
+  const title = `Auto gate: escalate to ${decision.tier} (${chosenLabel})${cacheNote}`;
+
+  const upgrade: GateAction = {
+    kind: "upgrade",
+    label: `Upgrade to ${decision.tier} — ${chosenLabel}`,
+    pair: chosen,
+    tier: decision.tier,
+  };
+  const spike: GateAction = {
+    kind: "spike",
+    label: `One-turn spike: ${decision.tier} — ${chosenLabel}`,
+    pair: chosen,
+    tier: decision.tier,
+  };
+  const actions: GateAction[] = [upgrade, spike];
+
+  if (modelChanged && current) {
+    const currentModel = physicalModel(current, registry);
+    if (currentModel && available(currentModel, registry)) {
+      const nextEffort = nextHigherEffort(currentModel, current.effort);
+      if (nextEffort) {
+        actions.push({
+          kind: "bump-effort",
+          label: `Keep ${current.provider}/${current.model}, bump effort to ${nextEffort}`,
+          pair: { ...current, effort: nextEffort },
+          tier: effectiveCurrentTier,
+        });
+      }
+    }
+  }
+
+  let stay: GateAction | undefined;
+  if (current && evidence(current, registry)) {
+    stay = {
+      kind: "stay",
+      label: `Stay on ${pairText(current)}`,
+      pair: current,
+      tier: effectiveCurrentTier,
+    };
+  } else {
+    const fixed = config.mode === "effort-only" ? physicalModel(current, registry) : undefined;
+    const moderate = pickTier(config, "moderate", {}, fixed, registry, "fallback");
+    if (moderate) {
+      const modPair: PhysicalPair = {
+        provider: moderate.model.provider,
+        model: moderate.model.id,
+        effort: moderate.thinkingLevel,
+      };
+      if (modPair.provider !== chosen.provider || modPair.model !== chosen.model || modPair.effort !== chosen.effort) {
+        stay = {
+          kind: "stay",
+          label: `Use ${moderate.tier} — ${pairText(modPair)}`,
+          pair: modPair,
+          tier: moderate.tier,
+        };
+      }
+    }
+  }
+  if (stay) actions.push(stay);
+
+  return { title, actions, fallback: stay ?? upgrade };
+}
+
 export async function resolveTaskRoute(
   rawConfiguration: unknown,
   input: TaskInput,

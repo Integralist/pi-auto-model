@@ -4,6 +4,7 @@ import {
   MAX_WARM_HOLD_TURNS,
   WARM_MIN_CONTEXT_TOKENS,
   WARM_MS,
+  planEscalationGate,
   resolveRoute,
   validateConfiguration,
   warmWindowMs,
@@ -280,6 +281,82 @@ describe("warm prompt cache", () => {
   test("a direct summary ignores the warm tier", () => {
     expect(route({ direct: true, current: sol, warmTier: "complex" }))
       .toEqual({ ...terraLow, tier: "trivial", source: "tier" });
+  });
+});
+
+describe("opt-in escalation gate", () => {
+  test("gate off never plans a prompt", () => {
+    const f = fixture();
+    const decision = resolveRoute(undefined, { classifiedTier: "frontier", current: terraLow }, f.registry);
+    expect(planEscalationGate(undefined, { gate: "off", decision, current: terraLow, currentTier: "trivial" }, f.registry)).toBeUndefined();
+  });
+
+  test("model-upgrade prompts on upward model switches with upgrade, spike, bump-effort, and stay", () => {
+    const f = fixture();
+    const decision = resolveRoute(undefined, { classifiedTier: "frontier", current: solLow }, f.registry);
+    const plan = planEscalationGate(undefined, {
+      gate: "model-upgrade",
+      decision,
+      current: solLow,
+      currentTier: "moderate",
+      warmContextTokens: 24_000,
+    }, f.registry);
+    expect(plan).toBeDefined();
+    expect(plan!.title).toContain("frontier");
+    expect(plan!.title).toContain("24k");
+    expect(plan!.actions.map((a) => a.kind)).toEqual(["upgrade", "spike", "bump-effort", "stay"]);
+    expect(plan!.actions[2]!.pair).toEqual({ provider: "github-copilot", model: "gpt-6.2-sol", effort: "high" });
+    expect(plan!.fallback.kind).toBe("stay");
+    expect(plan!.fallback.pair).toEqual(solLow);
+  });
+
+  test("model-upgrade does not prompt when the physical model is unchanged or when stepping down", () => {
+    const f = fixture();
+    const sameModelUp = resolveRoute(undefined, { classifiedTier: "complex", current: solLow }, f.registry);
+    expect(planEscalationGate(undefined, {
+      gate: "model-upgrade", decision: sameModelUp, current: solLow, currentTier: "moderate",
+    }, f.registry)).toBeUndefined();
+
+    const stepDown = resolveRoute(undefined, { classifiedTier: "trivial", current: astra }, f.registry);
+    expect(planEscalationGate(undefined, {
+      gate: "model-upgrade", decision: stepDown, current: astra, currentTier: "frontier",
+    }, f.registry)).toBeUndefined();
+  });
+
+  test("complex gate prompts on same-model step-up into complex without offering bump-effort", () => {
+    const f = fixture();
+    const decision = resolveRoute(undefined, { classifiedTier: "complex", current: solLow }, f.registry);
+    const plan = planEscalationGate(undefined, {
+      gate: "complex", decision, current: solLow, currentTier: "moderate",
+    }, f.registry);
+    expect(plan).toBeDefined();
+    expect(plan!.actions.map((a) => a.kind)).toEqual(["upgrade", "spike", "stay"]);
+    expect(plan!.fallback.pair).toEqual(solLow);
+  });
+
+  test("frontier gate ignores complex and prompts on frontier, falling back to moderate on a fresh session", () => {
+    const f = fixture();
+    const complexDecision = resolveRoute(undefined, { classifiedTier: "complex", current: solLow }, f.registry);
+    expect(planEscalationGate(undefined, {
+      gate: "frontier", decision: complexDecision, current: solLow, currentTier: "moderate",
+    }, f.registry)).toBeUndefined();
+
+    const frontierDecision = resolveRoute(undefined, { classifiedTier: "frontier" }, f.registry);
+    const plan = planEscalationGate(undefined, {
+      gate: "frontier", decision: frontierDecision,
+    }, f.registry);
+    expect(plan).toBeDefined();
+    expect(plan!.actions.map((a) => a.kind)).toEqual(["upgrade", "spike", "stay"]);
+    expect(plan!.fallback.pair).toEqual(solLow);
+    expect(plan!.fallback.tier).toBe("moderate");
+  });
+
+  test("held or fallback decisions never trigger the gate", () => {
+    const f = fixture();
+    const held = resolveRoute(undefined, { classifiedTier: "trivial", current: astra, warmTier: "frontier" }, f.registry);
+    expect(planEscalationGate(undefined, {
+      gate: "complex", decision: held, current: astra, currentTier: "frontier",
+    }, f.registry)).toBeUndefined();
   });
 });
 

@@ -34,6 +34,7 @@ Auto preference does not select Auto. There is no `/automodel on` or `off`.
 | `configure`                                               | Save global mappings without changing selection or mode.                                          |
 | `provider gpt`, `provider bedrock`, `provider gemini`, `provider clear` | Persist or clear the default provider preset across sessions without changing selection or mode. |
 | `temp gpt`, `temp bedrock`, `temp gemini`, `temp clear` | Replace or restore the session's effective mappings without changing selection or mode.           |
+| `gate off`, `gate model-upgrade`, `gate complex`, `gate frontier` | Persist an opt-in TUI escalation gate across sessions without changing selection or mode. |
 
 Control changes wait for a safe idle point when the session is busy. Persisted
 provider presets apply across new sessions until changed or cleared. Temporary
@@ -139,6 +140,14 @@ comparison uses the fixed model, not the tier's mapped model. Once the
 provider's cache window expires, the context is under 15,000 tokens, or 2
 consecutive lower-tier tasks have already been held, the task may move either
 up or down.
+
+When `/automodel gate` is enabled (`model-upgrade`, `complex`, or `frontier`)
+in interactive TUI mode, qualifying unheld upward switches prompt before
+dispatch to upgrade normally, take a non-sticky one-turn spike (`spike: true`
+skips warm holding on the next fresh task while keeping the spiked pair for
+confirmations and tool continuations), keep the current model at the next
+higher supported effort (when switching models), or stay put (also chosen if
+the dialog is dismissed). Non-interactive modes never prompt.
 
 ### Candidate selection and failure
 

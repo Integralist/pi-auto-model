@@ -4,8 +4,9 @@ import { getAgentDir, VIRTUAL_MODEL_STATE_ENTRY, type ExtensionAPI, type Extensi
 import { configureMappings } from "./configure.ts";
 import { defaultMappings, validateConfiguration, type Configuration, type PhysicalPair } from "./policy.ts";
 import {
-  formatPair, providerPresets, readSettings, validateMappings, validatePreferences, validateProviderPreference,
-  writeSettings, type Preferences, type ProviderPreset,
+  formatPair, gateModes, providerPresets, readSettings, validateGatePreference, validateMappings,
+  validatePreferences, validateProviderPreference, writeSettings,
+  type GateMode, type Preferences, type ProviderPreset,
 } from "./settings.ts";
 
 type ControlState = Preferences & { fixed?: PhysicalPair };
@@ -13,7 +14,9 @@ type Action = { kind: "configure" } | { kind: "mode"; mode: Preferences["mode"] 
   | { kind: "activate-policy"; policy: Configuration } | { kind: "activate-mode"; preferences: Preferences }
   | { kind: "temp"; group: ProviderPreset | undefined }
   | { kind: "provider"; provider: ProviderPreset | undefined }
-  | { kind: "activate-provider"; provider: ProviderPreset | undefined };
+  | { kind: "activate-provider"; provider: ProviderPreset | undefined }
+  | { kind: "gate"; gate: GateMode }
+  | { kind: "activate-gate"; gate: GateMode };
 type Hooks = {
   directory?: string;
   readPolicy(): unknown;
@@ -93,10 +96,12 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
   const policyPath = join(directory, "pi-auto-model.json");
   const preferencesPath = join(directory, "pi-auto-model-state.json");
   const providerPath = join(directory, "pi-auto-model-provider.json");
+  const gatePath = join(directory, "pi-auto-model-gate.json");
   let preferences: Preferences = { version: 2, mode: "model-and-effort" };
   let control: ControlState = { ...preferences }, initialized = false;
   let configurationFailure: string | undefined, branchFailure: string | undefined;
   let persistedProvider: ProviderPreset | undefined;
+  let persistedGate: GateMode = "off";
   let temporaryGroup: ProviderPreset | undefined, temporaryFailure: string | undefined;
   let sessionId: string | undefined, epoch = 0;
   let queue: Action[] = [], timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,8 +115,9 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
   function status(ctx: ExtensionContext) {
     const current = hooks.current(ctx);
     const preset = temporaryGroup ? " · temp " + temporaryGroup : persistedProvider ? " · " + persistedProvider : "";
+    const gateLabel = persistedGate !== "off" ? " · gate " + persistedGate : "";
     ctx.ui.setStatus("pi-auto-model", isAuto(ctx.model)
-      ? "Auto · " + control.mode + preset
+      ? "Auto · " + control.mode + preset + gateLabel
         + (current ? " → " + formatPair(current) : " · no physical dispatch yet") : undefined);
   }
   function cancel() {
@@ -181,6 +187,20 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
           : "Persisted provider cleared; using saved/default mappings.")
           + " Model selection and mode preference are unchanged.");
       }
+      return;
+    }
+    if (action.kind === "gate") {
+      await writeSettings(gatePath, { version: 1, gate: action.gate }, () => valid(ctx, owner));
+      if (valid(ctx, owner)) await apply({ kind: "activate-gate", gate: action.gate }, ctx, owner);
+      return;
+    }
+    if (action.kind === "activate-gate") {
+      persistedGate = action.gate;
+      hooks.clearPopup(); status(ctx);
+      report(ctx, (persistedGate === "off"
+        ? "Escalation gate is off for this and future sessions."
+        : "Escalation gate " + persistedGate + " is active for interactive terminal turns in this and future sessions.")
+        + " Model selection and mode preference are unchanged.");
       return;
     }
     if (action.kind === "configure") {
@@ -258,13 +278,18 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
     if (configurationFailure || branchFailure || temporaryFailure) throw new Error(configurationFailure ?? branchFailure ?? temporaryFailure);
     return { ...presetPolicy(validateConfiguration(hooks.readPolicy(), ctx.modelRegistry), temporaryGroup ?? persistedProvider), mode: control.mode };
   }
+  function gate(): GateMode {
+    if (configurationFailure || branchFailure || temporaryFailure) throw new Error(configurationFailure ?? branchFailure ?? temporaryFailure);
+    return persistedGate;
+  }
 
   pi.registerCommand("automodel", {
-    description: "Auto status/mode/configure/provider/temp — select Auto or a physical model through /model",
+    description: "Auto status/mode/configure/provider/temp/gate — select Auto or a physical model through /model",
     getArgumentCompletions: (prefix) => [
       "status", "configure", "mode model-and-effort", "mode effort-only",
       "provider copilot-gpt", "provider copilot-claude", "provider bedrock-claude", "provider gemini", "provider clear",
       "temp copilot-gpt", "temp copilot-claude", "temp bedrock-claude", "temp gemini", "temp clear",
+      "gate off", "gate model-upgrade", "gate complex", "gate frontier",
     ].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
     handler: async (args, ctx) => {
       const words = args.trim().split(/\s+/), verb = words[0] || "status";
@@ -278,7 +303,7 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
             : persistedProvider ? "persisted provider " + persistedProvider : "saved/default";
           report(ctx, "Selection: " + (isAuto(ctx.model) ? "Auto" : ctx.model?.provider + "/" + ctx.model?.id)
             + "; mode: " + control.mode + "; pending: " + queue.length + "; policy: " + policyPath
-            + "; mappings: " + mappings + "\n"
+            + "; mappings: " + mappings + "; gate: " + persistedGate + "\n"
             + Object.entries(config.tiers).map(([tier, pair]) => tier + ": " + label(pair)).join("\n")
             + "\nclassifier: " + label(config.classifier) + "; configured availability is not live entitlement."
             + "\nUse /model to select Auto or leave it for a physical model.");
@@ -295,11 +320,14 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
       if (verb === "temp" && words.length === 2 && [...providerPresets, "clear"].includes(words[1]!)) {
         await defer({ kind: "temp", group: words[1] === "clear" ? undefined : words[1] as ProviderPreset }, ctx); return;
       }
-      report(ctx, "Use /model to enter or leave Auto. Use /automodel status|configure or /automodel mode model-and-effort|effort-only or /automodel provider copilot-gpt|copilot-claude|bedrock-claude|gemini|clear or /automodel temp copilot-gpt|copilot-claude|bedrock-claude|gemini|clear.", "error");
+      if (verb === "gate" && words.length === 2 && gateModes.includes(words[1] as GateMode)) {
+        await defer({ kind: "gate", gate: words[1] as GateMode }, ctx); return;
+      }
+      report(ctx, "Use /model to enter or leave Auto. Use /automodel status|configure or /automodel mode model-and-effort|effort-only or /automodel provider copilot-gpt|copilot-claude|bedrock-claude|gemini|clear or /automodel temp copilot-gpt|copilot-claude|bedrock-claude|gemini|clear or /automodel gate off|model-upgrade|complex|frontier.", "error");
     },
   });
   pi.on("session_start", async (_event, ctx) => {
-    cancel(); initialized = false; configurationFailure = undefined; branchFailure = undefined; persistedProvider = undefined;
+    cancel(); initialized = false; configurationFailure = undefined; branchFailure = undefined; persistedProvider = undefined; persistedGate = "off";
     sessionId = ctx.sessionManager.getSessionId();
     try {
       const raw = await readSettings(policyPath);
@@ -313,6 +341,9 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
       const savedProvider = await readSettings(providerPath);
       try { persistedProvider = savedProvider === undefined ? undefined : validateProviderPreference(savedProvider).provider ?? undefined; }
       catch (error) { throw new Error(providerPath + ": " + String(error)); }
+      const savedGate = await readSettings(gatePath);
+      try { persistedGate = savedGate === undefined ? "off" : validateGatePreference(savedGate).gate; }
+      catch (error) { throw new Error(gatePath + ": " + String(error)); }
       initialized = true; restoreBranch(ctx);
     } catch (error) {
       initialized = true; configurationFailure = error instanceof Error ? error.message : String(error);
@@ -337,6 +368,6 @@ export function registerControls(pi: ExtensionAPI, hooks: Hooks) {
   pi.on("session_compact", (_event, ctx) => { flush(ctx); status(ctx); });
   pi.on("session_compact_failed", (_event, ctx) => { flush(ctx); });
   pi.on("session_tree", (_event, ctx) => { cancel(); restoreBranch(ctx); });
-  pi.on("session_shutdown", () => { cancel(); initialized = false; sessionId = undefined; persistedProvider = undefined; });
-  return { policy };
+  pi.on("session_shutdown", () => { cancel(); initialized = false; sessionId = undefined; persistedProvider = undefined; persistedGate = "off"; });
+  return { policy, gate };
 }

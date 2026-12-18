@@ -473,6 +473,80 @@ test("a prompt starting with an absolute file path classifies on a cold Auto ses
   } finally { f.close(); }
 });
 
+test("escalation gate in TUI lets the user stay, bump effort, upgrade, or take a non-sticky one-turn spike", async () => {
+  const display = createUI();
+  const f = await createFixture({
+    mode: "tui", ui: display.ui,
+    skills: [
+      { name: "small", description: "Small work", tier: "trivial" },
+      { name: "mod", description: "Moderate work", tier: "moderate" },
+      { name: "hardest", description: "Frontier work", tier: "frontier", body: largeBody },
+    ],
+  });
+  try {
+    await f.session.prompt("/automodel gate model-upgrade");
+    await select(f);
+    // Start on trivial (Terra/low)
+    f.respond(); await f.session.prompt("/skill:small");
+    expect(last(f).model).toBe("gpt-6.1-terra");
+
+    // 1. Dismissing (Escape -> undefined) keeps Terra/low instead of upgrading to Astra
+    display.answers.push(undefined);
+    f.faux.setResponses([fauxAssistantMessage("frontier"), fauxAssistantMessage("stayed")]);
+    await f.session.prompt("redesign the whole architecture");
+    expect(display.dialogs).toHaveLength(1);
+    expect(display.dialogs[0]!.choices).toHaveLength(4);
+    expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("low");
+
+    // 2. Bump effort keeps Terra at next higher supported effort (medium)
+    display.answers.push("Keep github-copilot/gpt-6.1-terra, bump effort to medium");
+    f.faux.setResponses([fauxAssistantMessage("frontier"), fauxAssistantMessage("bumped")]);
+    await f.session.prompt("redesign the whole architecture again");
+    expect(last(f).model).toBe("gpt-6.1-terra"); expect(last(f).thinkingLevel).toBe("medium");
+
+    // 3. One-turn spike runs Astra/high on a large context, confirmation keeps Astra/high,
+    //    and the next fresh moderate task steps back to Sol/medium without warm-holding Astra
+    display.answers.push("One-turn spike: frontier — github-copilot/gpt-6.3-astra (high)");
+    f.respond("spiked reply"); await f.session.prompt("/skill:hardest");
+    expect(last(f).model).toBe("gpt-6.3-astra"); expect(last(f).thinkingLevel).toBe("high");
+
+    // Confirmation stays on Astra without opening a gate
+    const dialogCountBeforeConfirm = display.dialogs.length;
+    f.respond("confirmed spike"); await f.session.prompt("yes");
+    expect(display.dialogs).toHaveLength(dialogCountBeforeConfirm);
+    expect(last(f).model).toBe("gpt-6.3-astra"); expect(last(f).thinkingLevel).toBe("high");
+
+    // Next fresh moderate task does NOT hold Astra (spike is non-sticky)
+    f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("back to moderate")]);
+    await f.session.prompt("implement the helper function");
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium");
+
+    // 4. Choosing Upgrade switches to Astra/high normally
+    display.answers.push("Upgrade to frontier — github-copilot/gpt-6.3-astra (high)");
+    f.faux.setResponses([fauxAssistantMessage("frontier"), fauxAssistantMessage("upgraded")]);
+    await f.session.prompt("plan the full system migration");
+    expect(last(f).model).toBe("gpt-6.3-astra"); expect(last(f).thinkingLevel).toBe("high");
+  } finally { f.close(); }
+});
+
+test("escalation gate never prompts in non-interactive print mode", async () => {
+  const f = await createFixture({
+    mode: "print",
+    skills: [
+      { name: "small", description: "Small work", tier: "trivial" },
+      { name: "hardest", description: "Frontier work", tier: "frontier" },
+    ],
+  });
+  try {
+    await f.session.prompt("/automodel gate complex");
+    await select(f);
+    f.respond(); await f.session.prompt("/skill:small");
+    expect(last(f).model).toBe("gpt-6.1-terra");
+    f.respond(); await f.session.prompt("/skill:hardest");
+    expect(last(f).model).toBe("gpt-6.3-astra"); expect(last(f).thinkingLevel).toBe("high");
+  } finally { f.close(); }
+});
+
 test("an unusable classified tier with no captured or active pair falls back to moderate and warns", async () => {
   const display = createUI();
   const manager = SessionManager.inMemory();

@@ -94,8 +94,21 @@ The extension provides these commands:
 
 - `/automodel configure` edits the four tier mappings and classifier.
 - `/automodel mode model-and-effort|effort-only` saves the routing mode.
-- `/automodel status` reports the selection, mappings, availability, and
+- `/automodel gate off|model-upgrade|complex|frontier` saves the opt-in
+  interactive escalation gate (default `off`).
+- `/automodel status` reports the selection, mappings, availability, gate, and
   guidance.
+
+When the escalation gate is enabled in interactive terminal (`tui`) mode, fresh
+eligible tasks that resolve to an unheld upward tier switch matching the gate
+(`model-upgrade` for an upward switch to a different physical model, `complex`
+for stepping up into `complex` or `frontier`, or `frontier` for stepping up
+into `frontier`) prompt before dispatch to upgrade, take a non-sticky one-turn
+spike, keep the current model at a higher supported effort (when switching
+models), or stay put (also the fallback when dismissed). One-turn spikes keep
+their spiked pair through confirmations and tool continuations, then skip
+warm-cache holding on the next fresh task. Non-interactive modes (`print`,
+`json`, `rpc`) never prompt.
 
 Policy mappings and preferences are separate. Preferences store only the
 version and mode; they do not store an enabled state. Saving a mode does not
@@ -210,6 +223,28 @@ Feature: Native Auto routing
     And a Claude or Gemini task finished more than its provider cache window ago with at least 15,000 input tokens
     When I submit a new typed task that classifies as trivial
     Then the trivial physical pair is used
+
+  Scenario: Opt-in escalation gate intercepts upward model switches in TUI mode
+    Given Auto uses model-and-effort mode in interactive terminal mode
+    And the escalation gate is set to "model-upgrade"
+    And the current physical pair is Terra at low
+    When I submit a fresh task that classifies as complex
+    Then Pi prompts to upgrade, take a one-turn spike, bump effort on Terra, or stay on Terra
+    And dismissing the prompt keeps Terra at low
+
+  Scenario: One-turn spike does not warm-hold the following fresh task
+    Given Auto uses model-and-effort mode in interactive terminal mode
+    And the escalation gate is set to "complex"
+    When I approve a frontier escalation as a one-turn spike on a large conversation
+    And I submit a confirmation and then a fresh moderate task
+    Then the confirmation keeps the frontier pair
+    And the fresh moderate task uses the moderate physical pair
+
+  Scenario: Escalation gate does not prompt in non-interactive mode
+    Given Auto uses model-and-effort mode in print, JSON, or RPC mode
+    And the escalation gate is set to "complex"
+    When I submit a fresh task that classifies as complex
+    Then the complex physical pair is used without opening a dialog
 
   Scenario: An unusable classification keeps the current physical pair
     Given the current physical pair is Sol at xhigh
