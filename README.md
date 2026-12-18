@@ -225,5 +225,5 @@ persisted provider files only if you intend to discard those settings.
 
 ## Live classifier checks
 
-`PI_AUTO_MODEL_LIVE_EVAL=1 make test-unit` sends 16 live requests using the
+`PI_AUTO_MODEL_LIVE_EVAL=1 make test-unit` sends 26 live requests using the
 default classifier and configured credentials; provider charges may apply.

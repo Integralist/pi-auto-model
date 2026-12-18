@@ -115,6 +115,69 @@ describe("classification and payload isolation", () => {
     expect(systemPrompt).not.toContain("open-ended research");
     expect(systemPrompt).toContain("project planning and big-picture thinking");
     expect(systemPrompt).toContain("slices, task lists");
+    expect(systemPrompt).toContain("borderline between two adjacent tiers");
+    expect(systemPrompt).toContain("recentStruggle");
+    expect(systemPrompt).toContain("attachedImages");
+    expect(systemPrompt).toContain("-> frontier");
+  });
+
+  test("typed payloads include recentStruggle and attachedImages and preserve them when previousTurn is shed", async () => {
+    const input: TaskInput = {
+      task: {
+        kind: "typed",
+        text: "fix this broken layout",
+        attachedImages: 2,
+        recentStruggle: { failedToolTurns: 2, totalFailedTools: 5 },
+        previousTurn: {
+          user: "check the CSS grid rules",
+          tools: ["read src/layout.css"],
+          failedToolCalls: 3,
+          assistant: "A".repeat(400),
+        },
+      },
+      current: sol,
+      captured: sol,
+    };
+
+    const full = fixture();
+    await resolveTaskRoute(configuration({ maxInputChars: 12000 }), input, full.registry);
+    expect(JSON.parse(userPayload(full))).toMatchObject({
+      kind: "typed",
+      text: "fix this broken layout",
+      attachedImages: 2,
+      recentStruggle: { failedToolTurns: 2, totalFailedTools: 5 },
+    });
+
+    // Tight cap forces previousTurn to drop, but keeps compact recentStruggle and attachedImages
+    const compact = fixture();
+    await resolveTaskRoute(configuration({ maxInputChars: 180 }), input, compact.registry);
+    const parsed = JSON.parse(userPayload(compact));
+    expect(parsed).toEqual({
+      kind: "typed",
+      text: "fix this broken layout",
+      attachedImages: 2,
+      recentStruggle: { failedToolTurns: 2, totalFailedTools: 5 },
+    });
+
+    // Long prompt truncation also retains compact signals when they fit
+    const longInput: TaskInput = {
+      task: {
+        kind: "typed",
+        text: "HEAD_" + "x".repeat(2000) + "_TAIL",
+        attachedImages: 1,
+        recentStruggle: { failedToolTurns: 3, totalFailedTools: 6 },
+      },
+      current: sol,
+      captured: sol,
+    };
+    const truncated = fixture();
+    await resolveTaskRoute(configuration({ maxInputChars: 400 }), longInput, truncated.registry);
+    const raw = userPayload(truncated);
+    expect(raw.length).toBeLessThanOrEqual(400);
+    expect(JSON.parse(raw)).toMatchObject({
+      attachedImages: 1,
+      recentStruggle: { failedToolTurns: 3, totalFailedTools: 6 },
+    });
   });
 
   test("a fresh typed task uses the physical classifier tier", async () => {

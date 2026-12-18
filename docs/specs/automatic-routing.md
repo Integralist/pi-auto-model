@@ -41,8 +41,12 @@ classify the loaded skill's name and description. Do not classify its
 instructions or slash arguments.
 
 Classify each new typed task independently. Do not reuse a prior skill's tier.
-A confirmation, active task, retry, or extension-origin continuation keeps the
-current physical pair.
+Typed classification may include bounded context from the immediately preceding
+turn, a `recentStruggle` count when 2 or more consecutive recent turns since
+compaction had failed tool calls, and an `attachedImages` count when inline
+images are attached. Borderline tasks bias toward the lower tier unless
+`recentStruggle` indicates repeated failures. A confirmation, active task,
+retry, or extension-origin continuation keeps the current physical pair.
 
 A switch re-sends the whole conversation without the provider's prompt cache.
 So while the branch's last answer (after any compaction, `context_edit`, or
@@ -245,6 +249,11 @@ Feature: Native Auto routing
     And the escalation gate is set to "complex"
     When I submit a fresh task that classifies as complex
     Then the complex physical pair is used without opening a dialog
+
+  Scenario: Multi-turn tool failures and inline images inform typed classification
+    Given two consecutive recent turns had failed tool calls
+    When I submit a fresh typed task with an attached image
+    Then classification receives bounded "recentStruggle" and "attachedImages" metadata within the input cap
 
   Scenario: An unusable classification keeps the current physical pair
     Given the current physical pair is Sol at xhigh

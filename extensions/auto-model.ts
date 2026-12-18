@@ -20,6 +20,7 @@ import {
   type AutomaticEffort,
   type PhysicalPair,
   type PreviousTurn,
+  type RecentStruggle,
   type TaskInput,
   type Tier,
 } from "../src/policy.ts";
@@ -194,6 +195,37 @@ function previousTurn(ctx: ExtensionContext, boundary: number, currentEntryIndex
   };
 }
 
+const MAX_STRUGGLE_TURNS = 3;
+
+function recentStruggle(ctx: ExtensionContext, currentEntryIndex: number): RecentStruggle | undefined {
+  if (currentEntryIndex <= 0) return undefined;
+  const branch = ctx.sessionManager.getBranch();
+  const compacted = branch.findLastIndex((entry) => entry.type === "compaction");
+  const userIndices: number[] = [];
+  for (let i = Math.max(0, compacted + 1); i < currentEntryIndex; i++) {
+    const entry = branch[i];
+    if (entry?.type === "message" && entry.message.role === "user") userIndices.push(i);
+  }
+  const recent = userIndices.slice(-MAX_STRUGGLE_TURNS);
+  let failedToolTurns = 0;
+  let totalFailedTools = 0;
+  for (let pos = recent.length - 1; pos >= 0; pos--) {
+    const start = recent[pos]!;
+    const end = pos + 1 < recent.length ? recent[pos + 1]! : currentEntryIndex;
+    let turnErrors = 0;
+    for (let i = start + 1; i < end; i++) {
+      const entry = branch[i];
+      if (entry?.type === "message" && entry.message.role === "toolResult" && entry.message.isError) {
+        turnErrors++;
+      }
+    }
+    if (turnErrors === 0) break;
+    failedToolTurns++;
+    totalFailedTools += turnErrors;
+  }
+  return failedToolTurns >= 2 ? { failedToolTurns, totalFailedTools } : undefined;
+}
+
 function lastUser(ctx: ExtensionContext) {
   return ctx.sessionManager.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user");
 }
@@ -294,8 +326,18 @@ export default function autoModel(pi: ExtensionAPI, configuration?: unknown, opt
       const userEntryId = owned ? entry.id : undefined;
       const originSignal = lifecycle.signal;
       const prev = owned && candidate.task?.kind === "typed" ? previousTurn(ctx, boundary, entryIndex) : undefined;
+      const struggle = owned && candidate.task?.kind === "typed" ? recentStruggle(ctx, entryIndex) : undefined;
+      const attachedImages = owned && candidate.task?.kind === "typed" && candidate.imageMimes?.length
+        ? candidate.imageMimes.length : undefined;
       const task = owned && candidate.task
-        ? (candidate.task.kind === "typed" && prev ? { ...candidate.task, previousTurn: prev } : candidate.task)
+        ? (candidate.task.kind === "typed"
+          ? {
+            ...candidate.task,
+            ...(prev ? { previousTurn: prev } : {}),
+            ...(struggle ? { recentStruggle: struggle } : {}),
+            ...(attachedImages ? { attachedImages } : {}),
+          }
+          : candidate.task)
         : undefined;
       const activePolicy = controls.policy(ctx);
       const activeGate = controls.gate();

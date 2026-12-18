@@ -251,6 +251,61 @@ test.each(["compaction", "pi-shake"] as const)("%s invalidates the warm cache so
   } finally { f.close(); }
 });
 
+test("two consecutive tool-error turns add recentStruggle and inline images add attachedImages to the classifier payload", async () => {
+  const f = await createFixture({ tools: ["read"] });
+  try {
+    await select(f);
+    const observed: unknown[] = [];
+    // Turn 1: 1 failed tool call
+    f.faux.setResponses([
+      fauxAssistantMessage("moderate"),
+      fauxAssistantMessage([fauxToolCall("read", { path: "/missing-one" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage("First read failed."),
+      // Turn 2: 2 failed tool calls
+      fauxAssistantMessage("moderate"),
+      fauxAssistantMessage([
+        fauxToolCall("read", { path: "/missing-two" }),
+        fauxToolCall("read", { path: "/missing-three" }),
+      ], { stopReason: "toolUse" }),
+      fauxAssistantMessage("Still failing."),
+      // Turn 3: classifier observes recentStruggle + attachedImages
+      (context) => {
+        const user = context.messages.find((message) => message.role === "user");
+        observed.push(JSON.parse(user!.content as string));
+        return fauxAssistantMessage("complex");
+      },
+      fauxAssistantMessage("Escalated fix."),
+    ]);
+    await f.session.prompt("check config one");
+    await f.session.prompt("try another path");
+    await f.session.prompt("still broken, look at this screenshot", {
+      images: [{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }],
+    });
+    expect(observed).toHaveLength(1);
+    expect(observed[0]).toMatchObject({
+      kind: "typed",
+      text: "still broken, look at this screenshot",
+      attachedImages: 1,
+      recentStruggle: { failedToolTurns: 2, totalFailedTools: 3 },
+    });
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("xhigh");
+
+    // Compaction clears recentStruggle
+    const branch = f.session.sessionManager.getBranch();
+    f.session.sessionManager.appendCompaction("summary", branch.at(-1)!.id, 4000);
+    f.faux.setResponses([
+      (context) => {
+        const user = context.messages.find((message) => message.role === "user");
+        observed.push(JSON.parse(user!.content as string));
+        return fauxAssistantMessage("trivial");
+      },
+      fauxAssistantMessage("clean"),
+    ]);
+    await f.session.prompt("rename the variable");
+    expect(observed.at(-1)).toEqual({ kind: "typed", text: "rename the variable" });
+  } finally { f.close(); }
+});
+
 test("a follow-up typed task includes previous typed turn tools and failures in classifier payload", async () => {
   const f = await createFixture({ tools: ["read"] });
   try {
