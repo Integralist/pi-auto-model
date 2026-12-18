@@ -1,8 +1,12 @@
 import { fauxProvider, type Api, type Model } from "@earendil-works/pi-ai";
 import { describe, expect, test } from "vitest";
 import {
+  MAX_WARM_HOLD_TURNS,
+  WARM_MIN_CONTEXT_TOKENS,
+  WARM_MS,
   resolveRoute,
   validateConfiguration,
+  warmWindowMs,
   type PhysicalPair,
   type RouteDecision,
   type RoutingRegistry,
@@ -74,6 +78,7 @@ function view(decision: RouteDecision) {
     effort: decision.thinkingLevel,
     tier: decision.tier,
     source: decision.source,
+    ...(decision.held ? { held: true } : {}),
   };
 }
 
@@ -227,14 +232,32 @@ describe("ordered exact availability", () => {
 });
 
 describe("warm prompt cache", () => {
-  test("a smaller classified tier keeps the current pair", () => {
-    expect(route({ classifiedTier: "trivial", current: sol2, warmTier: "complex" }))
-      .toEqual({ ...sol2, tier: "complex", source: "current" });
+  test("provider-specific warm cache windows match empirical TTLs", () => {
+    expect(WARM_MS).toBe(25 * 60 * 1000);
+    expect(WARM_MIN_CONTEXT_TOKENS).toBe(15000);
+    expect(MAX_WARM_HOLD_TURNS).toBe(2);
+    expect(warmWindowMs({ provider: "github-copilot", model: "gpt-6.3-astra" })).toBe(25 * 60 * 1000);
+    expect(warmWindowMs({ provider: "github-copilot", model: "gpt-6.2-sol" })).toBe(25 * 60 * 1000);
+    expect(warmWindowMs({ provider: "github-copilot", model: "claude-opus-5.5" })).toBe(5 * 60 * 1000);
+    expect(warmWindowMs({ provider: "amazon-bedrock", model: "anthropic.claude-opus-5-5" })).toBe(5 * 60 * 1000);
+    expect(warmWindowMs({ provider: "anthropic", model: "claude-opus-5.5" })).toBe(5 * 60 * 1000);
+    expect(warmWindowMs({ provider: "google-vertex", model: "gemini-4-neon" })).toBe(4 * 60 * 1000);
+    expect(warmWindowMs({ provider: "custom-provider", model: "some-model" })).toBe(5 * 60 * 1000);
   });
 
-  test("a smaller classified tier keeps the warm model at its configured effort when only effort changed", () => {
+  test("a smaller classified tier keeps the warm model at the lowest tier mapped to that model", () => {
+    expect(route({ classifiedTier: "trivial", current: sol2, warmTier: "complex" }))
+      .toEqual({ ...solLow, tier: "moderate", source: "current", held: true });
+  });
+
+  test("a smaller classified tier keeps the warm tier pair when no lower tier shares the warm model", () => {
+    expect(route({ classifiedTier: "trivial", current: astra, warmTier: "frontier" }))
+      .toEqual({ ...astra, tier: "frontier", source: "current", held: true });
+  });
+
+  test("a smaller classified tier keeps the warm model at the lowest matching tier effort when only effort changed", () => {
     expect(route({ classifiedTier: "trivial", current: { ...sol2, effort: "high" }, warmTier: "complex" }))
-      .toEqual({ ...sol2, tier: "complex", source: "current" });
+      .toEqual({ ...solLow, tier: "moderate", source: "current", held: true });
   });
 
   test("a smaller classified tier on the same physical model lowers effort while the cache is warm", () => {

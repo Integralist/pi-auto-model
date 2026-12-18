@@ -131,6 +131,7 @@ async function app(world: World): Promise<Fixture> {
     skills: [
       { name: s.name, description: "Offline sample task", tier: s.metadata, body: "POISON_BODY" },
       { name: "seed-hard", description: "Hard work", tier: "frontier" },
+      { name: "seed-hard-large", description: "Hard work with large context", tier: "frontier", body: "context ".repeat(9000) },
       { name: "seed-small", description: "Small work", tier: "trivial" },
       { name: "seed-complex", description: "Complex work", tier: "complex" },
     ],
@@ -208,6 +209,11 @@ Given("classification {string}", function (this: World, outcome: string) {
 Given("a completed declared frontier task used Sol at xhigh", async function (this: World) {
   const s = data(this), f = await app(this);
   f.faux.setResponses([reply(s, "main")]); await f.session.prompt("/skill:seed-hard");
+  assert.equal(last(f).model, "gpt-6.1-sol"); assert.equal(last(f).thinkingLevel, "xhigh"); s.observations = [];
+});
+Given("a completed declared frontier task used Sol at xhigh with a large context", async function (this: World) {
+  const s = data(this), f = await app(this);
+  f.faux.setResponses([reply(s, "main")]); await f.session.prompt("/skill:seed-hard-large");
   assert.equal(last(f).model, "gpt-6.1-sol"); assert.equal(last(f).thinkingLevel, "xhigh"); s.observations = [];
 });
 Given("a completed declared complex task used Sol at xhigh", async function (this: World) {

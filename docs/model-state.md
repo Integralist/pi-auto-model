@@ -112,17 +112,33 @@ background:
 | `complex`  | Specs, plans, architecture, code or security review.                                                |
 | `frontier` | Whole-system redesign or planning a very large migration.                                           |
 
-The cache is treated as **warm for less than one hour after the active
-branch's last successful assistant message**, provided a saved tier exists.
-An equal or smaller task tier keeps the warm tier when its effective model
-still matches the current model and its configured effort is supported. The
-warm tier's configured effort is applied, so effort can change without a model
-switch. A larger tier proceeds to candidate selection.
+The cache is treated as **warm** after the active branch's last successful
+assistant message (following any compaction, `context_edit`, or `pi-shake`
+rewrite) only when all of the following hold:
+
+- A saved tier exists and fewer than 2 consecutive lower-tier tasks have been
+  held on a warm model.
+- The last answer had at least 15,000 total input tokens
+  (`input + cacheRead + cacheWrite`).
+- The elapsed time since that answer is shorter than the provider's prompt
+  cache window: **25 minutes** for GitHub Copilot GPT models, **5 minutes** for
+  Claude models (`amazon-bedrock`, `anthropic`, and GitHub Copilot Claude) and
+  other providers, and **4 minutes** for Gemini (`google-vertex` or Gemini
+  models).
+
+While warm, a smaller task tier whose configured model differs from the warm
+model keeps the warm model using the lowest configured tier (at or below the
+warm tier) mapped to that same model with a supported effort. That turn counts
+toward the 2-turn consecutive hold cap; confirmations preserve the hold count,
+and any task routed at its own tier resets it to 0. A larger tier proceeds to
+candidate selection.
 
 A changed model mapping for the warm tier bypasses that retention check. The
 new task then routes normally, even while warm. In effort-only mode, the model
-comparison uses the fixed model, not the tier's mapped model. At one hour or
-later, the task may move either up or down.
+comparison uses the fixed model, not the tier's mapped model. Once the
+provider's cache window expires, the context is under 15,000 tokens, or 2
+consecutive lower-tier tasks have already been held, the task may move either
+up or down.
 
 ### Candidate selection and failure
 

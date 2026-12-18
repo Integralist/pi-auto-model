@@ -10,10 +10,12 @@ import {
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import {
-  WARM_MS,
+  MAX_WARM_HOLD_TURNS,
+  WARM_MIN_CONTEXT_TOKENS,
   describeClassificationFailure,
   resolveRoute,
   resolveTaskRoute,
+  warmWindowMs,
   type AutomaticEffort,
   type PhysicalPair,
   type PreviousTurn,
@@ -22,7 +24,7 @@ import {
 } from "../src/policy.ts";
 import { formatPair } from "../src/settings.ts";
 
-type State = { version: 1; current: PhysicalPair; captured?: PhysicalPair; tier?: Tier };
+type State = { version: 1; current: PhysicalPair; captured?: PhysicalPair; tier?: Tier; heldTurns?: number };
 type Candidate = {
   expected: string;
   task?: TaskInput["task"];
@@ -64,11 +66,21 @@ function pair(value: unknown, ctx: ExtensionContext, requireSupportedEffort = tr
 
 function state(value: unknown, ctx: ExtensionContext): State | undefined {
   if (!value || typeof value !== "object" || (value as { version?: unknown }).version !== 1) return undefined;
-  const raw = value as { current?: unknown; captured?: unknown; tier?: unknown };
+  const raw = value as { current?: unknown; captured?: unknown; tier?: unknown; heldTurns?: unknown };
   // Saved pairs establish identity; actual route evidence is validated separately.
   const current = pair(raw.current, ctx, false);
   const tier = typeof raw.tier === "string" && tiers.includes(raw.tier as Tier) ? raw.tier as Tier : undefined;
-  return current ? { version: 1, current, captured: pair(raw.captured, ctx, false), ...(tier ? { tier } : {}) } : undefined;
+  const heldTurns = typeof raw.heldTurns === "number" && Number.isSafeInteger(raw.heldTurns) && raw.heldTurns > 0
+    ? raw.heldTurns : undefined;
+  return current
+    ? {
+      version: 1,
+      current,
+      captured: pair(raw.captured, ctx, false),
+      ...(tier ? { tier } : {}),
+      ...(heldTurns ? { heldTurns } : {}),
+    }
+    : undefined;
 }
 
 function branchState(ctx: ExtensionContext): State | undefined {
@@ -101,16 +113,25 @@ function branchCurrent(ctx: ExtensionContext): PhysicalPair | undefined {
   return undefined;
 }
 
-// The saved tier while the branch's last answer after any cache-invalidating rewrite is recent enough for its prompt cache to be warm.
+// The saved tier while the branch's last answer after any cache-invalidating rewrite
+// is within its provider's prompt-cache window, large enough to be worth preserving,
+// and under the consecutive hold cap.
 function warmTier(ctx: ExtensionContext, saved: State | undefined): Tier | undefined {
+  if (!saved?.tier || (saved.heldTurns ?? 0) >= MAX_WARM_HOLD_TURNS) return undefined;
   const branch = ctx.sessionManager.getBranch();
   const invalidated = branch.findLastIndex((entry) => entry.type === "compaction"
     || entry.type === "context_edit"
     || (entry.type === "custom" && entry.customType === "pi-shake"));
   const last = branch.slice(invalidated + 1).findLast((entry) => entry.type === "message"
     && entry.message.role === "assistant" && entry.message.stopReason !== "error" && entry.message.stopReason !== "aborted");
-  if (!saved?.tier || last?.type !== "message") return undefined;
-  return Date.now() - last.message.timestamp < WARM_MS ? saved.tier : undefined;
+  if (last?.type !== "message" || last.message.role !== "assistant") return undefined;
+  const usage = last.message.usage;
+  const contextTokens = usage
+    ? (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0)
+    : 0;
+  if (contextTokens < WARM_MIN_CONTEXT_TOKENS) return undefined;
+  const windowMs = warmWindowMs({ provider: last.message.provider, model: last.message.model });
+  return Date.now() - last.message.timestamp < windowMs ? saved.tier : undefined;
 }
 
 const mainToolArgKeys = ["path", "file_path", "command", "query", "pattern", "url", "task", "name", "action"] as const;
@@ -300,7 +321,20 @@ export default function autoModel(pi: ExtensionAPI, configuration?: unknown, opt
         );
       }
       const tier = result.tier ?? saved?.tier;
-      return { model: result.model, thinkingLevel: result.thinkingLevel, state: { version: 1, current: chosen, captured: startup, ...(tier ? { tier } : {}) } };
+      const heldTurns = result.held
+        ? (saved?.heldTurns ?? 0) + 1
+        : (task ? 0 : (saved?.heldTurns ?? 0));
+      return {
+        model: result.model,
+        thinkingLevel: result.thinkingLevel,
+        state: {
+          version: 1,
+          current: chosen,
+          captured: startup,
+          ...(tier ? { tier } : {}),
+          ...(heldTurns > 0 ? { heldTurns } : {}),
+        },
+      };
     },
   });
 

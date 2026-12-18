@@ -101,8 +101,10 @@ test.each(["draft a PR", "debug authentication"])("fresh typed %s gets its own t
   } finally { vi.useRealTimers(); f.close(); }
 });
 
-test("a smaller fresh typed task keeps the frontier pair while the cache is warm", async () => {
-  const f = await createFixture({ skills: [{ name: "hard", description: "Hard work", tier: "frontier" }] });
+const largeBody = "context ".repeat(9000);
+
+test("a smaller fresh typed task keeps the frontier pair while the cache is warm and context is large", async () => {
+  const f = await createFixture({ skills: [{ name: "hard", description: "Hard work", tier: "frontier", body: largeBody }] });
   try {
     await select(f); f.respond(); await f.session.prompt("/skill:hard");
     f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("same task")]);
@@ -112,9 +114,127 @@ test("a smaller fresh typed task keeps the frontier pair while the cache is warm
   } finally { f.close(); }
 });
 
+test("a small conversation (< 15k input tokens) steps down immediately instead of holding a higher tier", async () => {
+  const f = await createFixture({ skills: [{ name: "hard", description: "Hard work", tier: "frontier" }] });
+  try {
+    await select(f); f.respond("short answer"); await f.session.prompt("/skill:hard");
+    f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("stepped down")]);
+    await f.session.prompt("now debug the failing authentication test");
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium");
+  } finally { f.close(); }
+});
+
+test("holding a warm model for a trivial task uses the lowest tier mapped to that model", async () => {
+  const f = await createFixture({ skills: [{ name: "hard", description: "Hard work", tier: "complex", body: largeBody }] });
+  try {
+    await select(f); f.respond(); await f.session.prompt("/skill:hard");
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("xhigh");
+    f.faux.setResponses([fauxAssistantMessage("trivial"), fauxAssistantMessage("lowered effort")]);
+    await f.session.prompt("rename the local variable");
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium");
+  } finally { f.close(); }
+});
+
+test("warm-cache holds cap at two consecutive lower-tier tasks and confirmations preserve the count", async () => {
+  const f = await createFixture({ skills: [{ name: "hard", description: "Hard work", tier: "frontier", body: largeBody }] });
+  try {
+    await select(f); f.respond(); await f.session.prompt("/skill:hard");
+    expect(last(f).model).toBe("gpt-6.3-astra");
+
+    // 1st lower-tier task: held (heldTurns = 1)
+    f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("held 1")]);
+    await f.session.prompt("fix a small bug");
+    expect(last(f).model).toBe("gpt-6.3-astra");
+
+    // Confirmation preserves heldTurns = 1 without resetting or incrementing
+    f.respond("confirmed");
+    await f.session.prompt("yes");
+    expect(last(f).model).toBe("gpt-6.3-astra");
+
+    // 2nd lower-tier task: held (heldTurns = 2)
+    f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("held 2")]);
+    await f.session.prompt("add a unit test for the bug");
+    expect(last(f).model).toBe("gpt-6.3-astra");
+
+    // 3rd consecutive lower-tier task: hold cap reached, steps down to moderate
+    f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("stepped down")]);
+    await f.session.prompt("clean up unused imports");
+    expect(last(f).model).toBe("gpt-6.2-sol"); expect(last(f).thinkingLevel).toBe("medium");
+  } finally { f.close(); }
+});
+
+test("a higher-tier task resets the consecutive warm-hold counter", async () => {
+  const f = await createFixture({ skills: [{ name: "hard", description: "Hard work", tier: "frontier", body: largeBody }] });
+  try {
+    await select(f); f.respond(); await f.session.prompt("/skill:hard");
+    // Hold 1
+    f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("held 1")]);
+    await f.session.prompt("fix a small bug");
+    expect(last(f).model).toBe("gpt-6.3-astra");
+    // Genuine frontier task resets counter
+    f.faux.setResponses([fauxAssistantMessage("frontier"), fauxAssistantMessage("hard again")]);
+    await f.session.prompt("redesign the whole architecture");
+    expect(last(f).model).toBe("gpt-6.3-astra");
+    // Can hold 2 more consecutive lower-tier tasks again
+    f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("held again 1")]);
+    await f.session.prompt("adjust config");
+    expect(last(f).model).toBe("gpt-6.3-astra");
+    f.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("held again 2")]);
+    await f.session.prompt("update comments");
+    expect(last(f).model).toBe("gpt-6.3-astra");
+  } finally { f.close(); }
+});
+
+test("provider-specific warm windows expire Gemini holds after 4 minutes while Copilot GPT stays warm at 20 minutes", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const base = Date.now();
+  vi.setSystemTime(base);
+  const gpt = await createFixture({ skills: [{ name: "hard", description: "Hard work", tier: "frontier", body: largeBody }] });
+  try {
+    await select(gpt); gpt.respond(); await gpt.session.prompt("/skill:hard");
+    // 20 minutes later: Copilot GPT (25m window) is still warm
+    vi.setSystemTime(base + 20 * 60 * 1000);
+    gpt.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("still warm")]);
+    await gpt.session.prompt("small tweak");
+    expect(last(gpt).model).toBe("gpt-6.3-astra");
+    // 26 minutes after that reply: Copilot GPT is cold
+    vi.setSystemTime(base + 46 * 60 * 1000);
+    gpt.faux.setResponses([fauxAssistantMessage("moderate"), fauxAssistantMessage("now cold")]);
+    await gpt.session.prompt("another small tweak");
+    expect(last(gpt).model).toBe("gpt-6.2-sol");
+  } finally { gpt.close(); }
+
+  // Gemini on google-vertex (4m window)
+  const vertexConfig = {
+    version: 1, mode: "model-and-effort", summaryTier: "trivial",
+    tiers: {
+      trivial: { provider: "google-vertex", model: "gpt-6.1-terra", effort: "low" },
+      moderate: { provider: "google-vertex", model: "gpt-6.2-sol", effort: "low" },
+      complex: { provider: "google-vertex", model: "gpt-6.3-astra", effort: "high" },
+      frontier: { provider: "google-vertex", model: "gpt-6.3-astra", effort: "xhigh" },
+    },
+    classifier: { provider: "google-vertex", model: "gpt-6-luna", effort: "low", maxInputChars: 12000, maxOutputTokens: 256, timeoutMs: 10000 },
+  };
+  vi.setSystemTime(base);
+  const gemini = await createFixture({
+    physicalProvider: "google-vertex",
+    configuration: vertexConfig,
+    skills: [{ name: "hard", description: "Hard work", tier: "complex", body: largeBody }],
+  });
+  try {
+    await select(gemini); gemini.respond(); await gemini.session.prompt("/skill:hard");
+    expect(last(gemini).model).toBe("gpt-6.3-astra");
+    // 5 minutes later: google-vertex (4m window) has expired
+    vi.setSystemTime(base + 5 * 60 * 1000);
+    gemini.faux.setResponses([fauxAssistantMessage("trivial"), fauxAssistantMessage("cold vertex")]);
+    await gemini.session.prompt("quick rename");
+    expect(last(gemini).model).toBe("gpt-6.1-terra");
+  } finally { vi.useRealTimers(); gemini.close(); }
+});
+
 test.each(["compaction", "pi-shake"] as const)("%s invalidates the warm cache so the next smaller task steps down immediately", async (kind) => {
   const f = await createFixture({ skills: [
-    { name: "hard", description: "Hard work", tier: "frontier" },
+    { name: "hard", description: "Hard work", tier: "frontier", body: largeBody },
     { name: "small", description: "Small work", tier: "trivial" },
   ] });
   try {
@@ -179,9 +299,9 @@ test("a follow-up typed task includes previous typed turn tools and failures in 
   } finally { f.close(); }
 });
 
-test("a skill keeps a bigger model for a smaller tier while the cache is warm", async () => {
+test("a skill keeps a bigger model for a smaller tier while the cache is warm and context is large", async () => {
   const f = await createFixture({ skills: [
-    { name: "hard", description: "Hard work", tier: "frontier" },
+    { name: "hard", description: "Hard work", tier: "frontier", body: largeBody },
     { name: "small", description: "Small work", tier: "trivial" },
   ] });
   try {

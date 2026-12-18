@@ -31,6 +31,7 @@ export type RouteDecision = {
   thinkingLevel: AutomaticEffort;
   tier?: Tier;
   source: "tier" | "fallback" | "current" | "captured";
+  held?: boolean;
 };
 
 export type Configuration = {
@@ -47,8 +48,26 @@ export type Configuration = {
 };
 
 const tiers: readonly Tier[] = ["trivial", "moderate", "complex", "frontier"];
-/** How long a provider's prompt cache is treated as holding the conversation after its last request. */
-export const WARM_MS = 60 * 60 * 1000;
+/** Provider-specific prompt-cache warm windows based on observed cache retention. */
+export const WARM_WINDOW_GPT_MS = 25 * 60 * 1000;
+export const WARM_WINDOW_CLAUDE_MS = 5 * 60 * 1000;
+export const WARM_WINDOW_GEMINI_MS = 4 * 60 * 1000;
+export const WARM_WINDOW_DEFAULT_MS = 5 * 60 * 1000;
+/** Longest provider prompt-cache window; advancing past this guarantees a cold cache on any provider. */
+export const WARM_MS = WARM_WINDOW_GPT_MS;
+/** Minimum total input tokens on the previous answer before holding a higher tier to preserve cache. */
+export const WARM_MIN_CONTEXT_TOKENS = 15_000;
+/** Maximum consecutive lower-tier tasks held on a warm higher model before stepping down. */
+export const MAX_WARM_HOLD_TURNS = 2;
+
+export function warmWindowMs(pair: Pick<PhysicalPair, "provider" | "model">): number {
+  const provider = pair.provider.toLowerCase();
+  const model = pair.model.toLowerCase();
+  if (provider === "google-vertex" || model.includes("gemini")) return WARM_WINDOW_GEMINI_MS;
+  if (provider === "amazon-bedrock" || provider === "anthropic" || model.includes("claude")) return WARM_WINDOW_CLAUDE_MS;
+  if (provider === "github-copilot" && model.includes("gpt")) return WARM_WINDOW_GPT_MS;
+  return WARM_WINDOW_DEFAULT_MS;
+}
 const efforts: readonly AutomaticEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
 const defaults: Configuration = {
   version: 1,
@@ -235,9 +254,16 @@ function pickTier(
       const retained = evidence(input.current, registry);
       const held = config.tiers[input.warmTier];
       const warmModel = fixed ?? registry.find(held.provider, held.model);
-      if (retained && retained.model === warmModel && warmModel !== model
-        && getSupportedThinkingLevels(warmModel).includes(held.effort)) {
-        return { model: warmModel, thinkingLevel: held.effort, tier: input.warmTier, source: "current" };
+      if (retained && retained.model === warmModel && warmModel !== model) {
+        const warmIndex = tiers.indexOf(input.warmTier);
+        for (let holdIndex = tiers.indexOf(tier) + 1; holdIndex <= warmIndex; holdIndex++) {
+          const holdTier = tiers[holdIndex]!;
+          const holdPair = config.tiers[holdTier];
+          const holdModel = fixed ?? registry.find(holdPair.provider, holdPair.model);
+          if (holdModel === warmModel && getSupportedThinkingLevels(warmModel).includes(holdPair.effort)) {
+            return { model: warmModel, thinkingLevel: holdPair.effort, tier: holdTier, source: "current", held: true };
+          }
+        }
       }
     }
     return { model, thinkingLevel: candidate.effort, tier, source };

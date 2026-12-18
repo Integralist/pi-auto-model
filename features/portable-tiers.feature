@@ -84,7 +84,7 @@ Feature: Portable skill tiers
 
   @AC008
   Scenario: The next typed task is classified independently
-    Given a completed declared frontier task used Sol at xhigh
+    Given a completed declared frontier task used Sol at xhigh with a large context
     And the last answer is older than the prompt cache window
     And the offline classifier returns "moderate"
     When I submit "draft a short PR description" while idle
@@ -93,16 +93,34 @@ Feature: Portable skill tiers
     And classification receives only that typed task
 
   @AC053
-  Scenario: A smaller typed task keeps the current pair while the cache is warm
-    Given a completed declared frontier task used Sol at xhigh
+  Scenario: A smaller typed task keeps the current pair while the cache is warm and large
+    Given a completed declared frontier task used Sol at xhigh with a large context
     And the offline classifier returns "moderate"
     When I submit "draft a short PR description" while idle
     Then the main request uses "gpt-6.1-sol" at "xhigh"
     And 1 classifier requests are made
 
   @AC054
-  Scenario: A smaller declared skill keeps the current pair while the cache is warm
-    Given a completed declared frontier task used Sol at xhigh
+  Scenario: A smaller declared skill keeps the current pair while the cache is warm and large
+    Given a completed declared frontier task used Sol at xhigh with a large context
     When I invoke the declared trivial skill as an idle slash command
     Then the main request uses "gpt-6.1-sol" at "xhigh"
     And 0 classifier requests are made
+
+  @AC055
+  Scenario: A small conversation steps down immediately instead of holding a higher tier
+    Given a completed declared frontier task used Sol at xhigh
+    And the offline classifier returns "moderate"
+    When I submit "draft a short PR description" while idle
+    Then the main request uses "gpt-6-luna" at "xhigh"
+    And 1 classifier requests are made
+
+  @AC056
+  Scenario: A third consecutive lower-tier task breaks the warm hold
+    Given a completed declared frontier task used Sol at xhigh with a large context
+    And the offline classifier returns "moderate"
+    When I submit "first follow-up" while idle
+    And I submit "second follow-up" while idle
+    And I submit "third follow-up" while idle
+    Then the main request uses "gpt-6-luna" at "xhigh"
+    And 3 classifier requests are made

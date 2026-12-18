@@ -45,10 +45,16 @@ A confirmation, active task, retry, or extension-origin continuation keeps the
 current physical pair.
 
 A switch re-sends the whole conversation without the provider's prompt cache.
-So while the branch's last answer is under an hour old and the current pair is
-still the configured pair for its tier, a typed task or skill slash command
-whose tier is the same or smaller keeps the current pair; only a bigger tier
-switches. Direct summaries are not held.
+So while the branch's last answer (after any compaction, `context_edit`, or
+`pi-shake` rewrite) is within its provider's prompt-cache window (25 minutes
+for GitHub Copilot GPT models, 5 minutes for Claude models and default
+providers, 4 minutes for Gemini), had at least 15,000 total input tokens, fewer
+than 2 consecutive lower-tier tasks have been held, and the current model still
+matches the warm tier's configured model, a typed task or skill slash command
+whose tier maps to a different, smaller model keeps the warm model at the
+lowest configured tier (at or below the warm tier) using that model. A bigger
+tier always switches, a confirmation preserves the hold count, and direct
+summaries are not held.
 
 Classification is bounded and best-effort. If it returns no usable tier or
 fails, keep the current or captured physical pair when one is known. In
@@ -166,11 +172,12 @@ Feature: Native Auto routing
     Then the moderate physical pair is used
     And the skill's tier is not reused
 
-  Scenario: A smaller typed task keeps the current pair while the cache is warm
+  Scenario: A smaller typed task keeps the warm model while the cache is warm and large
     Given Auto uses model-and-effort mode
-    And a skill task used the complex tier within the prompt cache window
-    When I submit a new typed task that classifies as moderate
-    Then the complex physical pair is kept
+    And a skill task used the complex tier within the provider prompt cache window with at least 15,000 input tokens
+    And fewer than 2 consecutive lower-tier tasks have been held
+    When I submit a new typed task that classifies as moderate on a different model
+    Then the warm model is kept at the lowest configured tier using that model
 
   Scenario: A bigger typed task steps up while the cache is warm
     Given Auto uses model-and-effort mode
@@ -178,11 +185,31 @@ Feature: Native Auto routing
     When I submit a new typed task that classifies as complex
     Then the complex physical pair is used
 
-  Scenario: A smaller skill slash command keeps the current pair while the cache is warm
+  Scenario: A smaller skill slash command keeps the warm model while the cache is warm and large
     Given Auto uses model-and-effort mode
-    And a skill task used the complex tier within the prompt cache window
-    When I invoke a skill that declares the trivial tier
-    Then the complex physical pair is kept
+    And a skill task used the complex tier within the provider prompt cache window with at least 15,000 input tokens
+    And fewer than 2 consecutive lower-tier tasks have been held
+    When I invoke a skill that declares the trivial tier on a different model
+    Then the warm model is kept at the lowest configured tier using that model
+
+  Scenario: A small conversation steps down immediately
+    Given Auto uses model-and-effort mode
+    And a skill task used the frontier tier within the provider prompt cache window with fewer than 15,000 input tokens
+    When I submit a new typed task that classifies as moderate
+    Then the moderate physical pair is used
+
+  Scenario: A third consecutive lower-tier task breaks the warm hold
+    Given Auto uses model-and-effort mode
+    And a skill task used the frontier tier within the provider prompt cache window with at least 15,000 input tokens
+    And 2 consecutive lower-tier tasks have already been held on the frontier pair
+    When I submit another typed task that classifies as moderate
+    Then the moderate physical pair is used
+
+  Scenario: Provider cache windows bound warm retention
+    Given Auto uses model-and-effort mode
+    And a Claude or Gemini task finished more than its provider cache window ago with at least 15,000 input tokens
+    When I submit a new typed task that classifies as trivial
+    Then the trivial physical pair is used
 
   Scenario: An unusable classification keeps the current physical pair
     Given the current physical pair is Sol at xhigh

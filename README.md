@@ -6,8 +6,11 @@ declares a difficulty tier, Auto uses it. Otherwise, a classifier model picks
 one.
 
 Switching models resends the conversation without the provider's prompt cache.
-For one hour after an answer, a typed task or a `/skill:` command keeps the
-current model and effort unless the new task needs a higher tier. Changes to
+When the last answer had at least 15,000 input tokens and is still within its
+provider's cache window (25 minutes for Copilot GPT, 5 minutes for Claude and
+other providers, 4 minutes for Gemini), up to 2 consecutive smaller typed tasks
+or `/skill:` commands keep the warm model (using the lowest configured tier
+mapped to that model) unless a new task needs a higher tier. Changes to
 mappings or presets still take effect on the next task.
 
 ## TL;DR
