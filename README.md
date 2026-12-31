@@ -51,11 +51,11 @@ Bedrock, and `gemini` uses Google Vertex AI.
 | `bedrock-claude` | Complex | `anthropic.claude-opus-5-5` | `high` |
 | `bedrock-claude` | Frontier | `anthropic.claude-opus-5-5` | `xhigh` |
 | `bedrock-claude` | Classifier | `anthropic.claude-haiku-5-5` | `low` |
-| `gemini` | Trivial | `gemini-4-hydrogen` | `medium` |
-| `gemini` | Moderate | `gemini-4-hydrogen` | `high` |
+| `gemini` | Trivial | `gemini-helium` | `medium` |
+| `gemini` | Moderate | `gemini-helium` | `high` |
 | `gemini` | Complex | `gemini-4-neon` | `high` |
 | `gemini` | Frontier | `gemini-4-neon` | `xhigh` |
-| `gemini` | Classifier | `gemini-4-hydrogen` | `low` |
+| `gemini` | Classifier | `gemini-helium` | `low` |
 
 Without a preset or custom mappings, Auto uses the `copilot-gpt` defaults.
 See [provider presets](#provider-presets-persisted-and-session-only) to switch,
@@ -174,13 +174,13 @@ The `bedrock-claude` preset uses provider `amazon-bedrock` with these exact pair
 
 The `gemini` preset uses provider `google-vertex` with these exact pairs:
 
-| Use        | Model               | Effort   |
-| ---------- | ------------------- | -------- |
-| Trivial    | `gemini-4-hydrogen` | `medium` |
-| Moderate   | `gemini-4-hydrogen` | `high`   |
-| Complex    | `gemini-4-neon`     | `high`   |
-| Frontier   | `gemini-4-neon`     | `xhigh`  |
-| Classifier | `gemini-4-hydrogen` | `low`    |
+| Use        | Model           | Effort   |
+| ---------- | --------------- | -------- |
+| Trivial    | `gemini-helium` | `medium` |
+| Moderate   | `gemini-helium` | `high`   |
+| Complex    | `gemini-4-neon` | `high`   |
+| Frontier   | `gemini-4-neon` | `xhigh`  |
+| Classifier | `gemini-helium` | `low`    |
 
 All five pairs must be available in Pi's configured catalog before activation.
 This checks configured availability, not live entitlement, and sends no model

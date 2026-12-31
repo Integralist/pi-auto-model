@@ -11,7 +11,7 @@ import { createUI } from "./support/ui.ts";
 const provider = "amazon-bedrock";
 const haiku = "anthropic.claude-haiku-5-5", sonnet = "anthropic.claude-sonnet-5-5", opus = "anthropic.claude-opus-5-5";
 const geminiProvider = "google-vertex";
-const hydrogen = "gemini-4-hydrogen", neon = "gemini-4-neon";
+const helium = "gemini-helium", neon = "gemini-4-neon";
 const skills = ["trivial", "moderate", "complex", "frontier"].map((tier) => ({ name: tier, description: tier + " work", tier }));
 const last = (f: Fixture) => f.session.messages.filter((message) => message.role === "assistant").at(-1)!;
 
@@ -34,8 +34,8 @@ async function fixture(options: Parameters<typeof createFixture>[0] = {}) {
 }
 
 async function addGeminiProvider(f: Fixture) {
-  const gemini = fauxProvider({ provider: geminiProvider, models: [{ id: hydrogen, reasoning: true }, { id: neon, reasoning: true }], tokensPerSecond: 1000000 });
-  for (const id of [hydrogen, neon]) gemini.getModel(id)!.thinkingLevelMap = { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: id === neon ? "xhigh" : null, max: null };
+  const gemini = fauxProvider({ provider: geminiProvider, models: [{ id: helium, reasoning: true }, { id: neon, reasoning: true }], tokensPerSecond: 1000000 });
+  for (const id of [helium, neon]) gemini.getModel(id)!.thinkingLevelMap = { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: id === neon ? "xhigh" : null, max: null };
   f.runtime.registerNativeProvider(gemini.provider); await f.runtime.refresh({ allowNetwork: false });
   return gemini;
 }
@@ -57,18 +57,18 @@ test("the Gemini preset uses the exact screenshot mappings only in this session"
     await f.session.prompt("/automodel temp gemini");
     const text = await status(f);
     expect(text).toContain("mappings: session preset gemini");
-    expect(text).toContain("trivial: google-vertex/" + hydrogen + " (medium)");
-    expect(text).toContain("moderate: google-vertex/" + hydrogen + " (high)");
+    expect(text).toContain("trivial: google-vertex/" + helium + " (medium)");
+    expect(text).toContain("moderate: google-vertex/" + helium + " (high)");
     expect(text).toContain("complex: google-vertex/" + neon + " (high)");
     expect(text).toContain("frontier: google-vertex/" + neon + " (xhigh)");
-    expect(text).toContain("classifier: google-vertex/" + hydrogen + " (low)");
+    expect(text).toContain("classifier: google-vertex/" + helium + " (low)");
     expect(f.session.model).toEqual(selected); expect(readdirSync(f.dir)).toEqual(files);
     expect(f.faux.state.callCount + f.bedrock.state.callCount + gemini.state.callCount).toBe(0);
   } finally { await f.owner.dispose(); f.close(); }
 });
 
 test.each([
-  ["trivial", hydrogen, "medium"], ["moderate", hydrogen, "high"],
+  ["trivial", helium, "medium"], ["moderate", helium, "high"],
   ["complex", neon, "high"], ["frontier", neon, "xhigh"],
 ])("Gemini temporary %s dispatch uses exactly %s at %s", async (tier, model, effort) => {
   const f = await fixture();
@@ -100,7 +100,7 @@ test.each(["provider missing", "effort unsupported"])("an unavailable Gemini pre
   } finally { await f.owner.dispose(); f.close(); }
 });
 
-test("Gemini temporary classifier dispatch uses Hydrogen at low effort", async () => {
+test("Gemini temporary classifier dispatch uses Helium at low effort", async () => {
   const f = await fixture();
   try {
     const gemini = await addGeminiProvider(f), requests: { model: string; effort?: string }[] = [];
@@ -109,8 +109,8 @@ test("Gemini temporary classifier dispatch uses Hydrogen at low effort", async (
       requests.push({ model: model.id, effort: options?.reasoning }); return fauxAssistantMessage(reply);
     }));
     await f.session.prompt("write a short helper");
-    expect(last(f).provider).toBe(geminiProvider); expect(last(f).model).toBe(hydrogen); expect(last(f).thinkingLevel).toBe("medium");
-    expect(requests).toEqual([{ model: hydrogen, effort: "low" }, { model: hydrogen, effort: "medium" }]);
+    expect(last(f).provider).toBe(geminiProvider); expect(last(f).model).toBe(helium); expect(last(f).thinkingLevel).toBe("medium");
+    expect(requests).toEqual([{ model: helium, effort: "low" }, { model: helium, effort: "medium" }]);
     expect(f.faux.state.callCount + f.bedrock.state.callCount).toBe(0); expect(f.errors).toEqual([]);
   } finally { await f.owner.dispose(); f.close(); }
 });

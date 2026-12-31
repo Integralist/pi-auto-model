@@ -50,12 +50,12 @@ const namedPresets = {
   },
   gemini: {
     tiers: {
-      trivial: { provider: "google-vertex", model: "gemini-4-hydrogen", effort: "medium" },
-      moderate: { provider: "google-vertex", model: "gemini-4-hydrogen", effort: "high" },
+      trivial: { provider: "google-vertex", model: "gemini-helium", effort: "medium" },
+      moderate: { provider: "google-vertex", model: "gemini-helium", effort: "high" },
       complex: { provider: "google-vertex", model: "gemini-4-neon", effort: "high" },
       frontier: { provider: "google-vertex", model: "gemini-4-neon", effort: "xhigh" },
     },
-    classifier: { provider: "google-vertex", model: "gemini-4-hydrogen", effort: "low" },
+    classifier: { provider: "google-vertex", model: "gemini-helium", effort: "low" },
   },
 } satisfies Record<Exclude<ProviderPreset, "copilot-gpt">, { tiers: Configuration["tiers"]; classifier: PhysicalPair }>;
 

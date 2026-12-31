@@ -10,7 +10,7 @@ import { createUI } from "./support/ui.ts";
 const bedrockProvider = "amazon-bedrock";
 const haiku = "anthropic.claude-haiku-5-5", sonnet = "anthropic.claude-sonnet-5-5", opus = "anthropic.claude-opus-5-5";
 const geminiProvider = "google-vertex";
-const hydrogen = "gemini-4-hydrogen", neon = "gemini-4-neon";
+const helium = "gemini-helium", neon = "gemini-4-neon";
 const skills = ["trivial", "moderate", "complex", "frontier"].map((tier) => ({ name: tier, description: tier + " work", tier }));
 const last = (f: Fixture) => f.session.messages.filter((message) => message.role === "assistant").at(-1)!;
 
@@ -27,8 +27,8 @@ async function fixture(options: Parameters<typeof createFixture>[0] = {}) {
   const f = await createFixture({ skills, mode: "tui", ui: options.mode === "print" || options.mode === "json" ? undefined : display.ui, ...options });
   const bedrock = fauxProvider({ provider: bedrockProvider, models: [{ id: haiku, reasoning: true }, { id: sonnet, reasoning: true }, { id: opus, reasoning: true }], tokensPerSecond: 1000000 });
   for (const model of bedrock.models) model.thinkingLevelMap = { low: "low", medium: "medium", high: "high", xhigh: "xhigh" };
-  const gemini = fauxProvider({ provider: geminiProvider, models: [{ id: hydrogen, reasoning: true }, { id: neon, reasoning: true }], tokensPerSecond: 1000000 });
-  for (const id of [hydrogen, neon]) gemini.getModel(id)!.thinkingLevelMap = { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: id === neon ? "xhigh" : null, max: null };
+  const gemini = fauxProvider({ provider: geminiProvider, models: [{ id: helium, reasoning: true }, { id: neon, reasoning: true }], tokensPerSecond: 1000000 });
+  for (const id of [helium, neon]) gemini.getModel(id)!.thinkingLevelMap = { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: id === neon ? "xhigh" : null, max: null };
   f.runtime.registerNativeProvider(bedrock.provider);
   f.runtime.registerNativeProvider(gemini.provider);
   await f.runtime.refresh({ allowNetwork: false });
@@ -55,11 +55,11 @@ test("persisted provider saves to pi-auto-model-provider.json without changing s
     expect(readdirSync(f.dir)).not.toContain("pi-auto-model-state.json");
     const text = await status(f);
     expect(text).toContain("mappings: persisted provider gemini");
-    expect(text).toContain("trivial: google-vertex/" + hydrogen + " (medium)");
-    expect(text).toContain("moderate: google-vertex/" + hydrogen + " (high)");
+    expect(text).toContain("trivial: google-vertex/" + helium + " (medium)");
+    expect(text).toContain("moderate: google-vertex/" + helium + " (high)");
     expect(text).toContain("complex: google-vertex/" + neon + " (high)");
     expect(text).toContain("frontier: google-vertex/" + neon + " (xhigh)");
-    expect(text).toContain("classifier: google-vertex/" + hydrogen + " (low)");
+    expect(text).toContain("classifier: google-vertex/" + helium + " (low)");
     expect(f.session.model).toEqual(selected); expect(f.session.thinkingLevel).toBe(level);
     expect(f.faux.state.callCount + f.bedrock.state.callCount + f.gemini.state.callCount).toBe(0);
   } finally { await f.owner.dispose(); f.close(); }
@@ -68,7 +68,7 @@ test("persisted provider saves to pi-auto-model-provider.json without changing s
 test.each([
   ["copilot-gpt", "github-copilot", "gpt-6.2-sol", "medium"],
   ["bedrock-claude", bedrockProvider, sonnet, "high"],
-  ["gemini", geminiProvider, hydrogen, "high"],
+  ["gemini", geminiProvider, helium, "high"],
 ] as const)("persisted provider %s routes moderate tasks to %s/%s at %s and shows in status bar", async (name, provider, model, effort) => {
   const f = await fixture();
   try {
@@ -145,7 +145,7 @@ test("persisted provider survives reload, newSession, and is picked up by separa
     expect(await status(second)).toContain("mappings: persisted provider gemini");
     await selectAuto(second); second.gemini.setResponses([fauxAssistantMessage("second")]);
     await second.session.prompt("/skill:trivial");
-    expect(last(second).provider).toBe(geminiProvider); expect(last(second).model).toBe(hydrogen); expect(last(second).thinkingLevel).toBe("medium");
+    expect(last(second).provider).toBe(geminiProvider); expect(last(second).model).toBe(helium); expect(last(second).thinkingLevel).toBe("medium");
     expect(first.faux.state.callCount + second.faux.state.callCount).toBe(0);
   } finally { await second?.owner.dispose(); second?.close(); await first.owner.dispose(); first.close(); }
 });
@@ -167,7 +167,7 @@ test("temp preset overrides persisted provider for the current session and temp 
     expect(f.display.notices.at(-1)?.text).toContain("persisted provider gemini");
     expect(await status(f)).toContain("mappings: persisted provider gemini");
     f.gemini.setResponses([fauxAssistantMessage("gemini reply")]); await f.session.prompt("/skill:trivial");
-    expect(last(f).provider).toBe(geminiProvider); expect(last(f).model).toBe(hydrogen); expect(last(f).thinkingLevel).toBe("medium");
+    expect(last(f).provider).toBe(geminiProvider); expect(last(f).model).toBe(helium); expect(last(f).thinkingLevel).toBe("medium");
   } finally { await f.owner.dispose(); f.close(); }
 });
 
@@ -343,7 +343,7 @@ test("switching persisted provider takes effect immediately even within the warm
     await f.session.prompt("/automodel provider gemini");
     f.gemini.setResponses([fauxAssistantMessage("gemini trivial")]);
     await f.session.prompt("/skill:trivial");
-    expect(last(f).provider).toBe(geminiProvider); expect(last(f).model).toBe(hydrogen); expect(last(f).thinkingLevel).toBe("medium");
+    expect(last(f).provider).toBe(geminiProvider); expect(last(f).model).toBe(helium); expect(last(f).thinkingLevel).toBe("medium");
   } finally { await f.owner.dispose(); f.close(); }
 });
 
